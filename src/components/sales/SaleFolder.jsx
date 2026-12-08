@@ -4,6 +4,8 @@ import {
   Folder,
   GripVertical,
   Lock,
+  MapPin,
+  Phone,
   Trash2,
   WalletCards,
 } from "lucide-react";
@@ -348,6 +350,33 @@ export default function SaleFolder({
               de entregar
             </p>
           )}
+
+          {!system &&
+            (folder.telefono ||
+              folder.direccion) && (
+              <div
+                className="
+                  mt-3
+                  space-y-1
+                  text-[9px]
+                  text-slate-400
+                "
+              >
+                {folder.telefono && (
+                  <p className="flex items-center gap-2">
+                    <Phone size={11} />
+                    {folder.telefono}
+                  </p>
+                )}
+
+                {folder.direccion && (
+                  <p className="flex items-center gap-2">
+                    <MapPin size={11} />
+                    {folder.direccion}
+                  </p>
+                )}
+              </div>
+            )}
 
           <div
             className="

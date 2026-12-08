@@ -60,6 +60,7 @@ import SaleFilters from "../components/sales/SaleFilters";
 
 import {
   currency,
+  formatPhone,
 } from "../utils/formatters";
 
 /*
@@ -1179,31 +1180,246 @@ export default function SalesPage({
    * ========================================
    */
 
-  const crearCarpeta =
-    async () => {
-      const {
-        value: nombre,
-      } =
+  const abrirFormularioCarpeta =
+    async (folder = null) => {
+      const location =
+        obtenerUbicacionVenta(
+          folder?.direccion ||
+            ""
+        );
+
+      const provinceOptions =
+        Object.keys(
+          UBICACIONES_CR
+        )
+          .map(
+            (provincia) =>
+              `<option value="${provincia}">${provincia}</option>`
+          )
+          .join("");
+
+      const result =
         await Swal.fire({
           title:
-            "Nuevo Centro Educativo",
+            folder
+              ? "Editar Centro Educativo"
+              : "Nuevo Centro Educativo",
 
-          input:
-            "text",
+          html: `
+            <div style="display:grid; gap:12px; text-align:left; margin-top:14px;">
+              <label style="font-size:12px; font-weight:700;">
+                Nombre
+                <input id="swal-folder-name" class="swal2-input" style="width:100%; margin:6px 0 0;" placeholder="Ej: Escuela Gran Samaria" />
+              </label>
 
-          inputPlaceholder:
-            "Ej: Escuela San José",
+              <label style="font-size:12px; font-weight:700;">
+                Teléfono (opcional)
+                <input id="swal-folder-phone" class="swal2-input" style="width:100%; margin:6px 0 0;" inputmode="numeric" placeholder="8888-8888" />
+              </label>
+
+              <label style="font-size:12px; font-weight:700;">
+                Provincia (opcional)
+                <select id="swal-folder-province" class="swal2-select" style="width:100%; margin:6px 0 0;">
+                  <option value="">Provincia...</option>
+                  ${provinceOptions}
+                </select>
+              </label>
+
+              <label style="font-size:12px; font-weight:700;">
+                Cantón (opcional)
+                <select id="swal-folder-canton" class="swal2-select" style="width:100%; margin:6px 0 0;" disabled>
+                  <option value="">Cantón...</option>
+                </select>
+              </label>
+            </div>
+          `,
 
           showCancelButton:
             true,
 
+          confirmButtonText:
+            folder
+              ? "Guardar"
+              : "Crear centro",
+
+          cancelButtonText:
+            "Cancelar",
+
           confirmButtonColor:
             "#8ED4BE",
+
+          didOpen: () => {
+            const nameInput =
+              document.getElementById(
+                "swal-folder-name"
+              );
+
+            const phoneInput =
+              document.getElementById(
+                "swal-folder-phone"
+              );
+
+            const province =
+              document.getElementById(
+                "swal-folder-province"
+              );
+
+            const canton =
+              document.getElementById(
+                "swal-folder-canton"
+              );
+
+            if (nameInput) {
+              nameInput.value =
+                folder?.nombre ||
+                "";
+            }
+
+            if (phoneInput) {
+              phoneInput.value =
+                folder?.telefono ||
+                "";
+            }
+
+            const syncCantons =
+              (selectedCanton = "") => {
+                const value =
+                  province?.value ||
+                  "";
+
+                const cantons =
+                  UBICACIONES_CR[
+                    value
+                  ] || [];
+
+                if (!canton) {
+                  return;
+                }
+
+                canton.innerHTML =
+                  '<option value="">Cantón...</option>' +
+                  cantons
+                    .map(
+                      (item) =>
+                        `<option value="${item}">${item}</option>`
+                    )
+                    .join("");
+
+                canton.disabled =
+                  !value;
+
+                if (
+                  selectedCanton &&
+                  cantons.includes(
+                    selectedCanton
+                  )
+                ) {
+                  canton.value =
+                    selectedCanton;
+                }
+              };
+
+            if (
+              province &&
+              location.provincia
+            ) {
+              province.value =
+                location.provincia;
+
+              syncCantons(
+                location.canton
+              );
+            }
+
+            province?.addEventListener(
+              "change",
+              () =>
+                syncCantons()
+            );
+          },
+
+          preConfirm: () => {
+            const nombre =
+              String(
+                document.getElementById(
+                  "swal-folder-name"
+                )?.value ||
+                  ""
+              ).trim();
+
+            const telefono =
+              formatPhone(
+                document.getElementById(
+                  "swal-folder-phone"
+                )?.value ||
+                  ""
+              );
+
+            const provincia =
+              String(
+                document.getElementById(
+                  "swal-folder-province"
+                )?.value ||
+                  ""
+              );
+
+            const canton =
+              String(
+                document.getElementById(
+                  "swal-folder-canton"
+                )?.value ||
+                  ""
+              );
+
+            if (!nombre) {
+              Swal.showValidationMessage(
+                "Escribe un nombre para el centro."
+              );
+              return false;
+            }
+
+            const digits =
+              telefono.replace(
+                /\D/g,
+                ""
+              );
+
+            if (
+              telefono &&
+              digits.length !==
+                8
+            ) {
+              Swal.showValidationMessage(
+                "El teléfono debe tener 8 dígitos o quedar vacío."
+              );
+              return false;
+            }
+
+            return {
+              nombre,
+              telefono,
+              direccion:
+                provincia &&
+                canton
+                  ? `${provincia}, ${canton}`
+                  : provincia ||
+                    "",
+            };
+          },
         });
 
-      if (
-        !nombre?.trim()
-      ) {
+      return (
+        result.value ||
+        null
+      );
+    };
+
+  const crearCarpeta =
+    async () => {
+      const values =
+        await abrirFormularioCarpeta();
+
+      if (!values) {
         return;
       }
 
@@ -1213,7 +1429,7 @@ export default function SalesPage({
           PENDING_FOLDER,
         ].includes(
           normalizeFolderName(
-            nombre
+            values.nombre
           )
         )
       ) {
@@ -1247,14 +1463,21 @@ export default function SalesPage({
         .insert([
           {
             nombre:
-              nombre.trim(),
+              values.nombre,
+
+            telefono:
+              values.telefono ||
+              "",
+
+            direccion:
+              values.direccion ||
+              "",
 
             ids_ventas:
               [],
 
             orden:
-              maxOrder +
-              1,
+              maxOrder + 1,
           },
         ]);
 
@@ -1332,41 +1555,62 @@ export default function SalesPage({
         return;
       }
 
-      const {
-        value: nombre,
-      } =
-        await Swal.fire({
-          title:
-            "Editar nombre",
+      const values =
+        await abrirFormularioCarpeta(
+          folder
+        );
 
-          input:
-            "text",
-
-          inputValue:
-            folder.nombre,
-
-          showCancelButton:
-            true,
-        });
-
-      if (
-        !nombre?.trim()
-      ) {
+      if (!values) {
         return;
       }
 
-      await supabase
-        .from(
-          "carpetas_centros"
+      if (
+        [
+          DEBT_FOLDER,
+          PENDING_FOLDER,
+        ].includes(
+          normalizeFolderName(
+            values.nombre
+          )
         )
-        .update({
-          nombre:
-            nombre.trim(),
-        })
-        .eq(
-          "id",
-          folder.id
+      ) {
+        await Swal.fire(
+          "Nombre reservado",
+          "DEBE y PENDIENTES son carpetas automáticas.",
+          "info"
         );
+
+        return;
+      }
+
+      const { error } =
+        await supabase
+          .from(
+            "carpetas_centros"
+          )
+          .update({
+            nombre:
+              values.nombre,
+            telefono:
+              values.telefono ||
+              "",
+            direccion:
+              values.direccion ||
+              "",
+          })
+          .eq(
+            "id",
+            folder.id
+          );
+
+      if (error) {
+        await Swal.fire(
+          "Error",
+          error.message,
+          "error"
+        );
+        return;
+      }
 
       await obtenerCarpetas();
     };
@@ -1605,38 +1849,127 @@ export default function SalesPage({
         return;
       }
 
-      const ids =
-        folder.ids_ventas ||
-        [];
+      try {
+        await Promise.all(
+          disponibles.map(
+            async (item) => {
+              const ids =
+                (
+                  item.ids_ventas ||
+                  []
+                ).filter(
+                  (id) =>
+                    String(id) !==
+                    String(
+                      ventaId
+                    )
+                );
 
-      if (
-        ids.some(
-          (id) =>
-            String(id) ===
-            String(
-              ventaId
-            )
-        )
-      ) {
-        return;
-      }
+              if (
+                String(item.id) ===
+                String(folder.id)
+              ) {
+                ids.push(
+                  ventaId
+                );
+              }
 
-      await supabase
-        .from(
-          "carpetas_centros"
-        )
-        .update({
-          ids_ventas: [
-            ...ids,
-            ventaId,
-          ],
-        })
-        .eq(
-          "id",
-          folder.id
+              const { error } =
+                await supabase
+                  .from(
+                    "carpetas_centros"
+                  )
+                  .update({
+                    ids_ventas:
+                      ids,
+                  })
+                  .eq(
+                    "id",
+                    item.id
+                  );
+
+              if (error) {
+                throw error;
+              }
+            }
+          )
         );
 
-      await obtenerCarpetas();
+        const venta =
+          ventas.find(
+            (item) =>
+              String(item.id) ===
+              String(ventaId)
+          );
+
+        if (venta) {
+          const location =
+            obtenerUbicacionVenta(
+              folder.direccion ||
+                ""
+            );
+
+          const telefonoGrupo =
+            String(
+              folder.telefono ||
+                ""
+            ).trim();
+
+          const direccionGrupo =
+            location.provincia &&
+            location.canton
+              ? `${location.provincia}, ${location.canton}`
+              : location.provincia ||
+                "";
+
+          if (
+            telefonoGrupo ||
+            direccionGrupo
+          ) {
+            const ok =
+              await onUpdate?.(
+                ventaId,
+                {
+                  ...venta,
+                  telefono:
+                    telefonoGrupo
+                      ? formatPhone(
+                          telefonoGrupo
+                        )
+                      : venta.telefono,
+                  direccion:
+                    direccionGrupo ||
+                    venta.direccion,
+                }
+              );
+
+            if (ok === false) {
+              throw new Error(
+                "No se pudieron aplicar los datos del centro a la venta."
+              );
+            }
+          }
+        }
+
+        await obtenerCarpetas();
+      } catch (error) {
+        console.error(
+          "Error agregando venta al centro:",
+          error
+        );
+
+        await Swal.fire({
+          title:
+            "No se pudo completar",
+          text:
+            error.message ||
+            "No se pudo agregar la venta al centro.",
+          icon:
+            "error",
+          confirmButtonColor:
+            "#F79598",
+        });
+      }
     };
 
   const deseleccionarDeCarpeta =
@@ -2376,6 +2709,61 @@ export default function SalesPage({
       );
     };
 
+  const cambiarGrupoEnEdicion =
+    (value) => {
+      setGrupoEditId(
+        value
+      );
+
+      const folder =
+        carpetasManuales.find(
+          (item) =>
+            String(item.id) ===
+            String(value)
+        );
+
+      if (!folder) {
+        return;
+      }
+
+      const telefonoGrupo =
+        String(
+          folder.telefono ||
+            ""
+        ).trim();
+
+      if (telefonoGrupo) {
+        setEditCache(
+          (previous) =>
+            previous
+              ? {
+                  ...previous,
+                  telefono:
+                    formatPhone(
+                      telefonoGrupo
+                    ),
+                }
+              : previous
+        );
+      }
+
+      const location =
+        obtenerUbicacionVenta(
+          folder.direccion ||
+            ""
+        );
+
+      if (location.provincia) {
+        setProvinciaEdit(
+          location.provincia
+        );
+
+        setCantonEdit(
+          location.canton
+        );
+      }
+    };
+
   const guardarEdicion =
     async (id) => {
       if (
@@ -2411,9 +2799,7 @@ export default function SalesPage({
         ).trim();
 
       const nombreFinal =
-        carpetaSeleccionada
-          ? `${nombreBase} - ${carpetaSeleccionada.nombre}`
-          : nombreBase;
+        nombreBase;
 
       const grupoAnteriorId =
         String(
@@ -2637,6 +3023,21 @@ export default function SalesPage({
         }
         setGrupoEditId={
           setGrupoEditId
+        }
+        onGroupEditChange={
+          cambiarGrupoEnEdicion
+        }
+        displayName={
+          (() => {
+            const folder =
+              obtenerCarpetaManualDeVenta(
+                venta.id
+              );
+
+            return folder
+              ? `${venta.nombre} - ${folder.nombre}`
+              : venta.nombre;
+          })()
         }
         onStartEdit={() =>
           iniciarEdicion(

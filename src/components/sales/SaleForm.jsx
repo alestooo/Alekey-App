@@ -83,6 +83,45 @@ const normalizeFolderName =
       .trim()
       .toUpperCase();
 
+const parseFolderLocation =
+  (value = "") => {
+    const parts =
+      String(value || "")
+        .split(",")
+        .map((part) =>
+          part.trim()
+        )
+        .filter(Boolean);
+
+    const provincia =
+      parts[0] || "";
+
+    const canton =
+      parts[1] || "";
+
+    if (
+      !provincia ||
+      !UBICACIONES_CR[
+        provincia
+      ]
+    ) {
+      return {
+        provincia: "",
+        canton: "",
+      };
+    }
+
+    return {
+      provincia,
+      canton:
+        UBICACIONES_CR[
+          provincia
+        ]?.includes(canton)
+          ? canton
+          : "",
+    };
+  };
+
 const createEmptyItem =
   () => ({
     id:
@@ -273,22 +312,92 @@ export default function SaleForm({
     cargarGrupos();
   }, []);
 
+  const aplicarDatosDelGrupo =
+    (folder) => {
+      if (!folder) {
+        return;
+      }
+
+      const telefonoGrupo =
+        String(
+          folder.telefono ||
+            ""
+        ).trim();
+
+      if (telefonoGrupo) {
+        setTel(
+          formatPhone(
+            telefonoGrupo
+          )
+        );
+      }
+
+      const location =
+        parseFolderLocation(
+          folder.direccion ||
+            ""
+        );
+
+      if (location.provincia) {
+        setProvincia(
+          location.provincia
+        );
+
+        setDireccion(
+          location.canton
+        );
+      }
+    };
+
   const crearNuevoGrupo =
     async () => {
+      const provinceOptions =
+        Object.keys(
+          UBICACIONES_CR
+        )
+          .map(
+            (provinciaItem) =>
+              `<option value="${provinciaItem}">${provinciaItem}</option>`
+          )
+          .join("");
+
       const {
-        value: nombreGrupo,
+        value: grupoData,
       } = await Swal.fire({
         title:
           "Nuevo Grupo / Centro",
 
         text:
-          "Se creará también en Centros Educativos.",
+          "Nombre obligatorio. Teléfono y ubicación son opcionales y se autocompletarán al usar este grupo.",
 
-        input:
-          "text",
+        html: `
+          <div style="display:grid; gap:12px; text-align:left; margin-top:14px;">
+            <label style="font-size:12px; font-weight:700;">
+              Nombre del grupo / centro
+              <input id="swal-group-name" class="swal2-input" style="width:100%; margin:6px 0 0;" placeholder="Ej: Escuela Gran Samaria" />
+            </label>
 
-        inputPlaceholder:
-          "Ej: CTP CIT",
+            <label style="font-size:12px; font-weight:700;">
+              Teléfono (opcional)
+              <input id="swal-group-phone" class="swal2-input" style="width:100%; margin:6px 0 0;" inputmode="numeric" placeholder="8888-8888" />
+            </label>
+
+            <label style="font-size:12px; font-weight:700;">
+              Provincia (opcional)
+              <select id="swal-group-province" class="swal2-select" style="width:100%; margin:6px 0 0;">
+                <option value="">Provincia...</option>
+                ${provinceOptions}
+              </select>
+            </label>
+
+            <label style="font-size:12px; font-weight:700;">
+              Cantón (opcional)
+              <select id="swal-group-canton" class="swal2-select" style="width:100%; margin:6px 0 0;" disabled>
+                <option value="">Cantón...</option>
+              </select>
+            </label>
+          </div>
+        `,
 
         showCancelButton:
           true,
@@ -302,28 +411,131 @@ export default function SaleForm({
         confirmButtonColor:
           "#8ED4BE",
 
-        inputValidator:
-          (value) => {
-            if (
-              !String(
-                value || ""
-              ).trim()
-            ) {
-              return "Escribe un nombre para el grupo.";
-            }
+        didOpen: () => {
+          const province =
+            document.getElementById(
+              "swal-group-province"
+            );
 
-            return null;
-          },
+          const canton =
+            document.getElementById(
+              "swal-group-canton"
+            );
+
+          const syncCantons =
+            () => {
+              const value =
+                province?.value ||
+                "";
+
+              const cantons =
+                UBICACIONES_CR[
+                  value
+                ] || [];
+
+              if (!canton) {
+                return;
+              }
+
+              canton.innerHTML =
+                '<option value="">Cantón...</option>' +
+                cantons
+                  .map(
+                    (item) =>
+                      `<option value="${item}">${item}</option>`
+                  )
+                  .join("");
+
+              canton.disabled =
+                !value;
+            };
+
+          province?.addEventListener(
+            "change",
+            syncCantons
+          );
+        },
+
+        preConfirm: () => {
+          const nombreGrupo =
+            String(
+              document.getElementById(
+                "swal-group-name"
+              )?.value ||
+                ""
+            ).trim();
+
+          const telefono =
+            formatPhone(
+              document.getElementById(
+                "swal-group-phone"
+              )?.value ||
+                ""
+            );
+
+          const provinciaGrupo =
+            String(
+              document.getElementById(
+                "swal-group-province"
+              )?.value ||
+                ""
+            );
+
+          const cantonGrupo =
+            String(
+              document.getElementById(
+                "swal-group-canton"
+              )?.value ||
+                ""
+            );
+
+          if (!nombreGrupo) {
+            Swal.showValidationMessage(
+              "Escribe un nombre para el grupo."
+            );
+            return false;
+          }
+
+          const digits =
+            telefono.replace(
+              /\D/g,
+              ""
+            );
+
+          if (
+            telefono &&
+            digits.length !==
+              8
+          ) {
+            Swal.showValidationMessage(
+              "El teléfono debe tener 8 dígitos o quedar vacío."
+            );
+            return false;
+          }
+
+          return {
+            nombre:
+              nombreGrupo,
+            telefono,
+            direccion:
+              provinciaGrupo &&
+              cantonGrupo
+                ? `${provinciaGrupo}, ${cantonGrupo}`
+                : provinciaGrupo ||
+                  "",
+          };
+        },
       });
+
+      if (!grupoData) {
+        return;
+      }
 
       const limpio =
         String(
-          nombreGrupo || ""
+          grupoData.nombre ||
+            ""
         ).trim();
-
-      if (!limpio) {
-        return;
-      }
 
       if (
         SYSTEM_FOLDER_NAMES.has(
@@ -367,6 +579,10 @@ export default function SaleForm({
           )
         );
 
+        aplicarDatosDelGrupo(
+          existente
+        );
+
         await Swal.fire({
           title:
             "Grupo seleccionado",
@@ -406,6 +622,14 @@ export default function SaleForm({
             nombre:
               limpio,
 
+            telefono:
+              grupoData.telefono ||
+              "",
+
+            direccion:
+              grupoData.direccion ||
+              "",
+
             orden:
               maxOrder + 1,
           });
@@ -419,20 +643,19 @@ export default function SaleForm({
           );
         }
 
-        const actualizadas =
-          [
-            ...(actuales || []),
-            nuevaCarpeta,
-          ];
-
-        setCarpetas(
-          actualizadas
-        );
+        setCarpetas([
+          ...(actuales || []),
+          nuevaCarpeta,
+        ]);
 
         setGrupoId(
           String(
             nuevaCarpeta.id
           )
+        );
+
+        aplicarDatosDelGrupo(
+          nuevaCarpeta
         );
       } catch (error) {
         console.error(
@@ -470,6 +693,19 @@ export default function SaleForm({
       setGrupoId(
         value
       );
+
+      const folder =
+        gruposDisponibles.find(
+          (item) =>
+            String(item.id) ===
+            String(value)
+        );
+
+      if (folder) {
+        aplicarDatosDelGrupo(
+          folder
+        );
+      }
     };
 
   const asociarVentaAGrupo =
@@ -1280,9 +1516,7 @@ export default function SaleForm({
           generateId();
 
         const nombreFinal =
-          grupoSeleccionado
-            ? `${nombre.trim()} - ${grupoSeleccionado.nombre}`
-            : nombre.trim();
+          nombre.trim();
 
         const nueva = {
           id:
@@ -1625,7 +1859,7 @@ export default function SaleForm({
                         text-emerald-500
                       "
                     >
-                      Se guardará como:{" "}
+                      En el historial se mostrará como:{" "}
                       <strong>
                         {nombre.trim()}
                         {" - "}

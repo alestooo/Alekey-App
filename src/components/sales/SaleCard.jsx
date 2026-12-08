@@ -51,6 +51,8 @@ export default function SaleCard({
   folderOptions = [],
   grupoEditId = "",
   setGrupoEditId,
+  onGroupEditChange,
+  displayName = "",
 
   onStartEdit,
   onCancelEdit,
@@ -421,12 +423,23 @@ export default function SaleCard({
                       }
                       onChange={(
                         event
-                      ) =>
-                        setGrupoEditId?.(
+                      ) => {
+                        const value =
                           event.target
-                            .value
-                        )
-                      }
+                            .value;
+
+                        if (
+                          onGroupEditChange
+                        ) {
+                          onGroupEditChange(
+                            value
+                          );
+                        } else {
+                          setGrupoEditId?.(
+                            value
+                          );
+                        }
+                      }}
                       className="
                         sale-edit-input
                         w-full
@@ -677,6 +690,7 @@ export default function SaleCard({
                       "
                     >
                       {
+                        displayName ||
                         data.nombre
                       }
                     </h3>

@@ -28,6 +28,8 @@ export async function getFolders() {
 export async function createFolder({
   nombre,
   orden,
+  telefono = "",
+  direccion = "",
 }) {
   const {
     data,
@@ -39,6 +41,10 @@ export async function createFolder({
     .insert([
       {
         nombre,
+        telefono:
+          String(telefono || "").trim(),
+        direccion:
+          String(direccion || "").trim(),
         ids_ventas: [],
         orden,
       },
