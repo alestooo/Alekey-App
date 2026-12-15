@@ -231,6 +231,7 @@ export default function InventoryPage({
   } = useSectionChanges({
     section: "inventario",
     tables: realtimeTables,
+    enabled: false,
   });
 
   const refrescarSeccion = async () => {
@@ -239,13 +240,6 @@ export default function InventoryPage({
     clearChanges();
   };
 
-  useEffect(() => {
-    if (!hasChanges) return;
-    const timer = window.setTimeout(() => {
-      refrescarSeccion();
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [hasChanges]);
 
   const updateLocalInventory =
     useCallback(
@@ -1216,15 +1210,6 @@ export default function InventoryPage({
         trigger={`${catFiltro}-${paginaSegura}`}
       />
 
-      {hasChanges && (
-        <button
-          type="button"
-          onClick={refrescarSeccion}
-          className="mb-5 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-[10px] uppercase tracking-wider text-amber-800 shadow-sm hover:bg-amber-100"
-        >
-          🟡 Hay cambios nuevos en inventario o pedidos · Toca para actualizar
-        </button>
-      )}
 
       <InventoryFilters
         categorias={

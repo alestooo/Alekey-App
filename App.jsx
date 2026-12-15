@@ -16,6 +16,7 @@ import Swal from "sweetalert2";
 import {
   supabase,
 } from "./lib/supabase";
+import { requestAppRefresh } from "./utils/appRefresh";
 
 /* =========================================================
    CONTEXTS
@@ -182,6 +183,9 @@ function AppContent() {
   ] = useState(false);
 
   const [syncScreen, setSyncScreen] = useState({ show: false, message: "Actualizando datos..." });
+
+  // Aviso global persistente para cambios hechos desde OTRA sesión/dispositivo.
+  const [externalChanges, setExternalChanges] = useState(false);
 
   /* =======================================================
      FETCH SALES
@@ -381,26 +385,63 @@ function AppContent() {
   useEffect(() => {
     if (!user?.id) return undefined;
 
-    let timer = null;
-    const sync = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (canReadSales) fetchVentas();
-        if (canReadInventory) fetchInventarioCatalog();
-      }, 180);
-    };
+    // Realtime GLOBAL: solo avisa. No refresca datos ni interrumpe formularios.
+    // Un único booleano acumula todos los eventos, aunque una operación cambie
+    // ventas + reservas + inventario + carpetas al mismo tiempo.
+    const channel = supabase.channel(
+      `alekey-global-notice-${user.id}-${Math.random().toString(36).slice(2)}`
+    );
 
-    const channel = supabase.channel(`alekey-global-${user.id}`);
-    ["ventas", "inventario", "reservas_inventario", "carpetas_centros", "movimientos_inventario"].forEach((table) => {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, sync);
+    [
+      "ventas",
+      "inventario",
+      "reservas_inventario",
+      "carpetas_centros",
+      "movimientos_inventario",
+    ].forEach((table) => {
+      channel.on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table,
+        },
+        () => {
+          setExternalChanges(true);
+        }
+      );
     });
+
     channel.subscribe();
 
+    const clearOwnNotice = () => {
+      // La pestaña que completó la acción entra inmediatamente a su
+      // pantalla CARGANDO ALEKEY y no necesita el aviso amarillo.
+      setExternalChanges(false);
+    };
+
+    window.addEventListener(
+      "alekey-own-action-completed",
+      clearOwnNotice
+    );
+
     return () => {
-      window.clearTimeout(timer);
+      window.removeEventListener(
+        "alekey-own-action-completed",
+        clearOwnNotice
+      );
       supabase.removeChannel(channel);
     };
-  }, [user?.id, canReadSales, canReadInventory, fetchVentas, fetchInventarioCatalog]);
+  }, [user?.id]);
+
+  const actualizarCambiosExternos = () => {
+    // No se toca el estado React actual. Se muestra la misma pantalla de
+    // carga de las acciones propias y luego se hace una recarga REAL.
+    requestAppRefresh(
+      null,
+      "Cargando los cambios realizados por otro usuario..."
+    );
+  };
 
   useEffect(() => {
     const handler = (event) => {
@@ -514,22 +555,9 @@ function AppContent() {
           await fetchVentas();
         }
 
-        await Swal.fire({
-          title:
-            "¡Pedido Guardado!",
-
-          icon:
-            "success",
-
-          confirmButtonColor:
-            "#8ED4BE",
-
-          customClass: {
-            popup:
-              "rounded-[3rem] font-black italic",
-          },
-        });
-
+        // SaleForm muestra el único mensaje de éxito después de
+        // terminar también la asociación al grupo. De esta forma
+        // no hay dos SweetAlert consecutivos antes de la recarga.
         return true;
       } catch (error) {
         console.error(
@@ -810,6 +838,46 @@ const alActualizar =
 
       {syncScreen.show && (
         <SyncScreen message={syncScreen.message} />
+      )}
+
+      {user && externalChanges && !syncScreen.show && (
+        <div
+          className="
+            fixed
+            top-3
+            left-1/2
+            -translate-x-1/2
+            z-[9990]
+            w-[calc(100%-24px)]
+            max-w-[1500px]
+          "
+        >
+          <button
+            type="button"
+            onClick={actualizarCambiosExternos}
+            className="
+              w-full
+              rounded-2xl
+              border
+              border-amber-300
+              bg-[#1d1a14]/95
+              px-5
+              py-3
+              text-left
+              text-[10px]
+              font-black
+              uppercase
+              tracking-wider
+              text-amber-400
+              shadow-2xl
+              backdrop-blur-md
+              transition
+              hover:bg-[#292216]
+            "
+          >
+            🟡 Hay cambios nuevos realizados por otro usuario · Toca para actualizar
+          </button>
+        </div>
       )}
 
       <Routes>

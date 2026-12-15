@@ -728,6 +728,7 @@ export default function SalesPage({
   } = useSectionChanges({
     section: "ventas",
     tables: realtimeTables,
+    enabled: false,
   });
 
   const refrescarDatosRelacionados = async ({
@@ -756,13 +757,6 @@ export default function SalesPage({
     }, delay);
   };
 
-  useEffect(() => {
-    if (!hasChanges || editId) return;
-    const timer = window.setTimeout(() => {
-      refrescarDatosRelacionados();
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [hasChanges, editId]);
 
   const actualizarCambiosExternos = async () => {
     if (editId) {
@@ -2966,15 +2960,9 @@ export default function SalesPage({
     }
   };
 
-  const changeBanner = hasChanges ? (
-    <button
-      type="button"
-      onClick={actualizarCambiosExternos}
-      className="mb-5 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-[10px] uppercase tracking-wider text-amber-800 shadow-sm hover:bg-amber-100"
-    >
-      🟡 Hay cambios nuevos relacionados con ventas · Toca para actualizar
-    </button>
-  ) : null;
+  // El aviso Realtime ahora es global en App.jsx para que también
+  // aparezca mientras alguien está creando una Nueva Venta.
+  const changeBanner = null;
 
   const renderSaleCard =
     (

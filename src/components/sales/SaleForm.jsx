@@ -1274,7 +1274,7 @@ export default function SaleForm({
           title: "Venta guardada",
           text: "La venta se guardó correctamente.",
           icon: "success",
-          timer: 1000,
+          timer: 1150,
           showConfirmButton: false,
         });
 
