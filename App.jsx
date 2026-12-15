@@ -16,7 +16,6 @@ import Swal from "sweetalert2";
 import {
   supabase,
 } from "./lib/supabase";
-import { requestAppRefresh } from "./utils/appRefresh";
 
 /* =========================================================
    CONTEXTS
@@ -61,7 +60,6 @@ import PermissionRoute from "./components/auth/PermissionRoute";
 ========================================================= */
 
 import SplashScreen from "./components/common/SplashScreen";
-import SyncScreen from "./components/common/SyncScreen";
 
 /* =========================================================
    APP PAGES
@@ -74,6 +72,7 @@ import RoleDashboardPage from "./pages/RoleDashboardPage";
 import NewSalePage from "./pages/NewSalePage";
 
 import SalesPage from "./pages/SalesPage";
+import PendingsPage from "./pages/PendingsPage";
 
 import StatisticsPage from "./pages/StatisticsPage";
 
@@ -181,11 +180,6 @@ function AppContent() {
     showSplash,
     setShowSplash,
   ] = useState(false);
-
-  const [syncScreen, setSyncScreen] = useState({ show: false, message: "Actualizando datos..." });
-
-  // Aviso global persistente para cambios hechos desde OTRA sesión/dispositivo.
-  const [externalChanges, setExternalChanges] = useState(false);
 
   /* =======================================================
      FETCH SALES
@@ -379,85 +373,6 @@ function AppContent() {
   ]);
 
   /* =======================================================
-     REALTIME GLOBAL + RECARGA VISUAL
-  ======================================================= */
-
-  useEffect(() => {
-    if (!user?.id) return undefined;
-
-    // Realtime GLOBAL: solo avisa. No refresca datos ni interrumpe formularios.
-    // Un único booleano acumula todos los eventos, aunque una operación cambie
-    // ventas + reservas + inventario + carpetas al mismo tiempo.
-    const channel = supabase.channel(
-      `alekey-global-notice-${user.id}-${Math.random().toString(36).slice(2)}`
-    );
-
-    [
-      "ventas",
-      "inventario",
-      "reservas_inventario",
-      "carpetas_centros",
-      "movimientos_inventario",
-    ].forEach((table) => {
-      channel.on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table,
-        },
-        () => {
-          setExternalChanges(true);
-        }
-      );
-    });
-
-    channel.subscribe();
-
-    const clearOwnNotice = () => {
-      // La pestaña que completó la acción entra inmediatamente a su
-      // pantalla CARGANDO ALEKEY y no necesita el aviso amarillo.
-      setExternalChanges(false);
-    };
-
-    window.addEventListener(
-      "alekey-own-action-completed",
-      clearOwnNotice
-    );
-
-    return () => {
-      window.removeEventListener(
-        "alekey-own-action-completed",
-        clearOwnNotice
-      );
-      supabase.removeChannel(channel);
-    };
-  }, [user?.id]);
-
-  const actualizarCambiosExternos = () => {
-    // No se toca el estado React actual. Se muestra la misma pantalla de
-    // carga de las acciones propias y luego se hace una recarga REAL.
-    requestAppRefresh(
-      null,
-      "Cargando los cambios realizados por otro usuario..."
-    );
-  };
-
-  useEffect(() => {
-    const handler = (event) => {
-      const path = event?.detail?.path || null;
-      const message = event?.detail?.message || "Actualizando datos...";
-      setSyncScreen({ show: true, message });
-      window.setTimeout(() => {
-        if (path) window.location.assign(path);
-        else window.location.reload();
-      }, 1600);
-    };
-    window.addEventListener("alekey:hard-refresh", handler);
-    return () => window.removeEventListener("alekey:hard-refresh", handler);
-  }, []);
-
-  /* =======================================================
      SPLASH SCREEN
   ======================================================= */
 
@@ -555,9 +470,22 @@ function AppContent() {
           await fetchVentas();
         }
 
-        // SaleForm muestra el único mensaje de éxito después de
-        // terminar también la asociación al grupo. De esta forma
-        // no hay dos SweetAlert consecutivos antes de la recarga.
+        await Swal.fire({
+          title:
+            "¡Pedido Guardado!",
+
+          icon:
+            "success",
+
+          confirmButtonColor:
+            "#8ED4BE",
+
+          customClass: {
+            popup:
+              "rounded-[3rem] font-black italic",
+          },
+        });
+
         return true;
       } catch (error) {
         console.error(
@@ -836,50 +764,6 @@ const alActualizar =
         <SplashScreen />
       )}
 
-      {syncScreen.show && (
-        <SyncScreen message={syncScreen.message} />
-      )}
-
-      {user && externalChanges && !syncScreen.show && (
-        <div
-          className="
-            fixed
-            top-3
-            left-1/2
-            -translate-x-1/2
-            z-[9990]
-            w-[calc(100%-24px)]
-            max-w-[1500px]
-          "
-        >
-          <button
-            type="button"
-            onClick={actualizarCambiosExternos}
-            className="
-              w-full
-              rounded-2xl
-              border
-              border-amber-300
-              bg-[#1d1a14]/95
-              px-5
-              py-3
-              text-left
-              text-[10px]
-              font-black
-              uppercase
-              tracking-wider
-              text-amber-400
-              shadow-2xl
-              backdrop-blur-md
-              transition
-              hover:bg-[#292216]
-            "
-          >
-            🟡 Hay cambios nuevos realizados por otro usuario · Toca para actualizar
-          </button>
-        </div>
-      )}
-
       <Routes>
         {/* ================================================
             PUBLIC AUTH
@@ -1013,8 +897,6 @@ const alActualizar =
                   inventarioCatalog={
                     inventarioCatalog
                   }
-                  onRefreshSales={fetchVentas}
-                  onRefreshInventory={fetchInventarioCatalog}
                 />
               </PermissionRoute>
             }
@@ -1082,7 +964,6 @@ const alActualizar =
                   setInventarioCatalog={
                     setInventarioCatalog
                   }
-                  onRefreshSales={fetchVentas}
                 />
               </PermissionRoute>
             }
@@ -1154,6 +1035,11 @@ const alActualizar =
         ================================================ */}
 
         <Route
+            path="pendientes"
+            element={<PendingsPage />}
+          />
+
+          <Route
           path="*"
           element={
             <Navigate

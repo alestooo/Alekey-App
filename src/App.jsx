@@ -73,6 +73,8 @@ import NewSalePage from "./pages/NewSalePage";
 
 import SalesPage from "./pages/SalesPage";
 
+import PendingsPage from "./pages/PendingsPage";
+
 import StatisticsPage from "./pages/StatisticsPage";
 
 import VendorStatisticsPage from "./pages/VendorStatisticsPage";
@@ -870,78 +872,98 @@ const alActualizar =
             }
           />
 
-          {/* =============================================
-              VENTAS
-          ============================================= */}
+{/* =============================================
+    VENTAS
+============================================= */}
 
-          <Route
-            path="ventas"
-            element={
-              <PermissionRoute
-                permission={
-                  PERMISSIONS
-                    .SALES_VIEW
-                }
-              >
-                <SalesPage
-                  ventas={
-                    ventas
-                  }
-                  onDelete={
-                    alEliminar
-                  }
-                  onUpdate={
-                    alActualizar
-                  }
-                  inventarioCatalog={
-                    inventarioCatalog
-                  }
-                />
-              </PermissionRoute>
-            }
-          />
+<Route
+  path="ventas"
+  element={
+    <PermissionRoute
+      permission={
+        PERMISSIONS
+          .SALES_VIEW
+      }
+    >
+      <SalesPage
+        ventas={
+          ventas
+        }
+        onDelete={
+          alEliminar
+        }
+        onUpdate={
+          alActualizar
+        }
+        inventarioCatalog={
+          inventarioCatalog
+        }
+      />
+    </PermissionRoute>
+  }
+/>
 
-          {/* =============================================
-              STATISTICS
-          ============================================= */}
 
-          <Route
-            path="stats"
-            element={
-              <PermissionRoute
-                permission={
-                  PERMISSIONS
-                    .STATS_VIEW
-                }
-              >
-                {role ===
-                ROLES.VENDEDOR ? (
-                  /*
-                   * VENDEDOR:
-                   * estadísticas
-                   * operativas limitadas.
-                   */
+{/* =============================================
+    PENDIENTES
+============================================= */}
 
-                  <VendorStatisticsPage
-                    ventas={
-                      ventas
-                    }
-                  />
-                ) : (
-                  /*
-                   * SUPERADMIN / COADMIN:
-                   * estadísticas completas.
-                   */
+<Route
+  path="pendientes"
+  element={
+    <PermissionRoute
+      permission={
+        PERMISSIONS
+          .SALES_VIEW
+      }
+    >
+      <PendingsPage />
+    </PermissionRoute>
+  }
+/>
 
-                  <StatisticsPage
-                    ventas={
-                      ventas
-                    }
-                  />
-                )}
-              </PermissionRoute>
-            }
-          />
+
+{/* =============================================
+    STATISTICS
+============================================= */}
+
+<Route
+  path="stats"
+  element={
+    <PermissionRoute
+      permission={
+        PERMISSIONS
+          .STATS_VIEW
+      }
+    >
+      {role ===
+      ROLES.VENDEDOR ? (
+        /*
+         * VENDEDOR:
+         * estadísticas
+         * operativas limitadas.
+         */
+
+        <VendorStatisticsPage
+          ventas={
+            ventas
+          }
+        />
+      ) : (
+        /*
+         * SUPERADMIN / COADMIN:
+         * estadísticas completas.
+         */
+
+        <StatisticsPage
+          ventas={
+            ventas
+          }
+        />
+      )}
+    </PermissionRoute>
+  }
+/>
 
           {/* =============================================
               INVENTORY

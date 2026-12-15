@@ -21,9 +21,6 @@ import {
 import {
   useAuth,
 } from "../../contexts/AuthContext";
-
-import AlertsMenu from "../common/AlertsMenu";
-
 export default function MobileMoreMenu({
   ventas = [],
   inventarioCatalog = [],
@@ -300,19 +297,17 @@ export default function MobileMoreMenu({
               justify-center
             "
           >
-            <AlertsMenu
-              mobile
-              ventas={
-                ventas
-              }
-              inventarioCatalog={
-                inventarioCatalog
-              }
-            />
-          </div>
+</div>
         </div>
       )}
-    </div>
+    
+        <a
+          href="/pendientes"
+          className="flex items-center gap-3 rounded-2xl px-4 py-3 font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+        >
+          Pendientes
+        </a>
+</div>
   );
 }
 

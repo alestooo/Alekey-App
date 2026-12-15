@@ -1,4 +1,5 @@
 import {
+  ClipboardList,
   BarChart3,
   Box,
   CircleHelp,
@@ -22,8 +23,6 @@ import {
 import NavItem from "./NavItem";
 import UserMenu from "./UserMenu";
 
-import AlertsMenu from "../common/AlertsMenu";
-
 export default function Sidebar({
   ventas = [],
   inventarioCatalog = [],
@@ -35,41 +34,32 @@ export default function Sidebar({
   const canSales =
     hasPermission(
       role,
-      PERMISSIONS
-        .SALES_VIEW
+      PERMISSIONS.SALES_VIEW
     );
 
   const canCreateSale =
     hasPermission(
       role,
-      PERMISSIONS
-        .SALES_CREATE
+      PERMISSIONS.SALES_CREATE
     );
 
   const canStats =
     hasPermission(
       role,
-      PERMISSIONS
-        .STATS_VIEW
+      PERMISSIONS.STATS_VIEW
     );
 
   const canInventory =
     hasPermission(
       role,
-      PERMISSIONS
-        .INVENTORY_VIEW
+      PERMISSIONS.INVENTORY_VIEW
     );
 
   const canAdmin =
     hasPermission(
       role,
-      PERMISSIONS
-        .ADMIN_VIEW
+      PERMISSIONS.ADMIN_VIEW
     );
-
-  const showAlerts =
-    role !==
-    "usuario";
 
   return (
     <aside
@@ -173,6 +163,18 @@ export default function Sidebar({
           />
         )}
 
+        {canSales && (
+          <NavItem
+            to="/pendientes"
+            icon={
+              <ClipboardList
+                size={21}
+              />
+            }
+            label="Pendientes"
+          />
+        )}
+
         {canStats && (
           <NavItem
             to="/stats"
@@ -270,17 +272,6 @@ export default function Sidebar({
           gap-3
         "
       >
-        {showAlerts && (
-          <AlertsMenu
-            ventas={
-              ventas
-            }
-            inventarioCatalog={
-              inventarioCatalog
-            }
-          />
-        )}
-
         <UserMenu />
       </div>
     </aside>
