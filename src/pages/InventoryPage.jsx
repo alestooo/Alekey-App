@@ -43,7 +43,6 @@ import {
 import {
   currency,
 } from "../utils/formatters";
-import { requestAppRefresh } from "../utils/appRefresh";
 
 const BLOCK_SIZE = 1000;
 
@@ -288,9 +287,6 @@ export default function InventoryPage({
 
   useEffect(() => {
     try {
-      const current =
-        getSavedInventoryLocation();
-
       sessionStorage.setItem(
         INVENTORY_LOCATION_KEY,
         JSON.stringify({
@@ -300,13 +296,10 @@ export default function InventoryPage({
           pagina:
             pagina,
 
-          scrollY:
-            current.restoreScroll
-              ? current.scrollY
-              : 0,
+          scrollY: 0,
 
           restoreScroll:
-            current.restoreScroll,
+            false,
         })
       );
     } catch {
@@ -318,38 +311,6 @@ export default function InventoryPage({
     pagina,
   ]);
 
-  const requestInventoryRefresh =
-    (message) => {
-      try {
-        sessionStorage.setItem(
-          INVENTORY_LOCATION_KEY,
-          JSON.stringify({
-            categoria:
-              catFiltro,
-
-            pagina:
-              pagina,
-
-            scrollY:
-              document.querySelector("main")
-                ?.scrollTop ||
-              window.scrollY ||
-              0,
-
-            restoreScroll:
-              true,
-          })
-        );
-      } catch {
-        // El refresh sigue funcionando aunque
-        // no se pueda guardar la posición.
-      }
-
-      requestAppRefresh(
-        null,
-        message
-      );
-    };
 
   const realtimeTables = useMemo(
     () => ["inventario", "reservas_inventario", "ventas", "movimientos_inventario"],
@@ -517,71 +478,6 @@ export default function InventoryPage({
     inventoryPerPage,
   ]);
 
-  useEffect(() => {
-    if (
-      cargando ||
-      !savedInventoryLocation
-        .restoreScroll
-    ) {
-      return;
-    }
-
-    const scrollY =
-      savedInventoryLocation
-        .scrollY || 0;
-
-    const restorePosition =
-      window.setTimeout(() => {
-        const mainContent =
-          document.querySelector(
-            "main"
-          );
-
-        if (mainContent) {
-          mainContent.scrollTo({
-            top: scrollY,
-            left: 0,
-            behavior: "instant",
-          });
-        } else {
-          window.scrollTo({
-            top: scrollY,
-            left: 0,
-            behavior: "instant",
-          });
-        }
-
-        try {
-          sessionStorage.setItem(
-            INVENTORY_LOCATION_KEY,
-            JSON.stringify({
-              categoria:
-                catFiltro,
-
-              pagina:
-                pagina,
-
-              scrollY: 0,
-              restoreScroll:
-                false,
-            })
-          );
-        } catch {
-          // No afecta el funcionamiento.
-        }
-      }, 0);
-
-    return () => {
-      window.clearTimeout(
-        restorePosition
-      );
-    };
-  }, [
-    cargando,
-    savedInventoryLocation,
-    catFiltro,
-    pagina,
-  ]);
 
   const categorias =
     useMemo(() => {
@@ -799,8 +695,6 @@ export default function InventoryPage({
             showConfirmButton: false,
           });
         }
-
-        requestInventoryRefresh("Actualizando inventario y pedidos...");
       } catch (error) {
         console.error(
           error
@@ -855,10 +749,6 @@ export default function InventoryPage({
         timer: 450,
         showConfirmButton: false,
       });
-
-      requestInventoryRefresh(
-        "Repartiendo existencias y actualizando pedidos..."
-      );
     } catch (error) {
       await Swal.fire("Error", error.message || "No se pudieron agregar existencias.", "error");
     }
@@ -892,7 +782,6 @@ export default function InventoryPage({
       await moveReservationPriority(result.value, result.isConfirmed ? "arriba" : "abajo");
       clearChanges();
       await Swal.fire({ title: "Prioridad actualizada", text: "Afectará las próximas unidades que entren; no quita piezas ya asignadas.", icon: "success", timer: 450, showConfirmButton: false });
-      requestInventoryRefresh("Actualizando prioridad de pedidos...");
     } catch (error) {
       await Swal.fire("Error", error.message || "No se pudo cambiar la prioridad.", "error");
     }
@@ -1065,7 +954,6 @@ export default function InventoryPage({
           showConfirmButton:
             false,
         });
-        requestInventoryRefresh("Actualizando producto...");
       } catch (error) {
         await Swal.fire(
           "Error",
@@ -1124,10 +1012,6 @@ export default function InventoryPage({
           timer: 450,
           showConfirmButton: false,
         });
-
-        requestInventoryRefresh(
-          "Actualizando el inventario..."
-        );
       } catch (error) {
         await Swal.fire(
           "Error",
@@ -1209,10 +1093,6 @@ export default function InventoryPage({
           timer: 450,
           showConfirmButton: false,
         });
-
-        requestInventoryRefresh(
-          "Actualizando el inventario..."
-        );
       } catch (error) {
         await Swal.fire(
           "Error",
