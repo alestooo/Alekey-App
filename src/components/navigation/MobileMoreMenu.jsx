@@ -6,6 +6,7 @@ import {
 
 import {
   CircleHelp,
+  ClipboardList,
   MoreHorizontal,
   Settings,
   ShieldCheck,
@@ -21,6 +22,7 @@ import {
 import {
   useAuth,
 } from "../../contexts/AuthContext";
+
 export default function MobileMoreMenu({
   ventas = [],
   inventarioCatalog = [],
@@ -241,6 +243,20 @@ export default function MobileMoreMenu({
             />
           </MobileMenuLink>
 
+          {/* PENDIENTES */}
+
+          <MobileMenuLink
+            to="/pendientes"
+            title="Pendientes"
+            onClick={() =>
+              setOpen(false)
+            }
+          >
+            <ClipboardList
+              size={18}
+            />
+          </MobileMenuLink>
+
           {/* SOLO ADMIN */}
 
           {isAdmin && (
@@ -287,27 +303,9 @@ export default function MobileMoreMenu({
               size={18}
             />
           </MobileMenuLink>
-
-          {/* ALERTAS */}
-
-          <div
-            className="
-              flex
-              items-center
-              justify-center
-            "
-          >
-</div>
         </div>
       )}
-    
-        <a
-          href="/pendientes"
-          className="flex items-center gap-3 rounded-2xl px-4 py-3 font-bold text-slate-700 hover:bg-slate-100 transition-colors"
-        >
-          Pendientes
-        </a>
-</div>
+    </div>
   );
 }
 
@@ -324,6 +322,13 @@ function MobileMenuLink({
   onClick,
   admin = false,
 }) {
+  const location =
+    useLocation();
+
+  const isActive =
+    location.pathname ===
+    to;
+
   return (
     <Link
       to={to}
@@ -345,21 +350,26 @@ function MobileMenuLink({
         transition-all
 
         ${
-          admin
+          isActive
             ? `
               bg-[#8ED4BE]/15
               text-[#58B99A]
-
-              hover:bg-[#8ED4BE]
-              hover:text-slate-900
             `
-            : `
-              bg-slate-50
-              text-slate-500
+            : admin
+              ? `
+                bg-[#8ED4BE]/15
+                text-[#58B99A]
 
-              hover:bg-slate-900
-              hover:text-white
-            `
+                hover:bg-[#8ED4BE]
+                hover:text-slate-900
+              `
+              : `
+                bg-slate-50
+                text-slate-500
+
+                hover:bg-slate-900
+                hover:text-white
+              `
         }
       `}
     >
