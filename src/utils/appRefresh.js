@@ -3,7 +3,7 @@ let refreshInProgress = false;
 export function requestAppRefresh(
   path = null,
   message = "Actualizando datos...",
-  delay = 1650
+  delay = 450
 ) {
   if (refreshInProgress) return;
   refreshInProgress = true;
@@ -122,5 +122,5 @@ export function requestAppRefresh(
 
     // Recarga REAL de la página actual.
     window.location.reload();
-  }, Math.max(900, Number(delay) || 1650));
+  }, Math.max(900, Number(delay) || 450));
 }

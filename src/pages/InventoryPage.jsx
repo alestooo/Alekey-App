@@ -47,6 +47,61 @@ import { requestAppRefresh } from "../utils/appRefresh";
 
 const BLOCK_SIZE = 1000;
 
+const INVENTORY_LOCATION_KEY =
+  "alekey_inventory_location";
+
+const getSavedInventoryLocation = () => {
+  try {
+    const saved =
+      sessionStorage.getItem(
+        INVENTORY_LOCATION_KEY
+      );
+
+    if (!saved) {
+      return {
+        categoria: "Todo",
+        pagina: 1,
+        scrollY: 0,
+        restoreScroll: false,
+      };
+    }
+
+    const parsed =
+      JSON.parse(saved);
+
+    return {
+      categoria:
+        parsed?.categoria ||
+        "Todo",
+
+      pagina:
+        Math.max(
+          1,
+          Number.parseInt(
+            parsed?.pagina,
+            10
+          ) || 1
+        ),
+
+      scrollY:
+        Math.max(
+          0,
+          Number(parsed?.scrollY) || 0
+        ),
+
+      restoreScroll:
+        parsed?.restoreScroll === true,
+    };
+  } catch {
+    return {
+      categoria: "Todo",
+      pagina: 1,
+      scrollY: 0,
+      restoreScroll: false,
+    };
+  }
+};
+
 const escapeHtml = (
   value = ""
 ) => {
@@ -188,9 +243,18 @@ export default function InventoryPage({
   );
 
   const [
+    savedInventoryLocation,
+  ] = useState(() =>
+    getSavedInventoryLocation()
+  );
+
+  const [
     catFiltro,
     setCatFiltro,
-  ] = useState("Todo");
+  ] = useState(
+    savedInventoryLocation
+      .categoria
+  );
 
   const [
     orden,
@@ -212,12 +276,80 @@ export default function InventoryPage({
   const [
     pagina,
     setPagina,
-  ] = useState(1);
+  ] = useState(
+    savedInventoryLocation
+      .pagina
+  );
 
   const [
     paginaBuscada,
     setPaginaBuscada,
   ] = useState("");
+
+  useEffect(() => {
+    try {
+      const current =
+        getSavedInventoryLocation();
+
+      sessionStorage.setItem(
+        INVENTORY_LOCATION_KEY,
+        JSON.stringify({
+          categoria:
+            catFiltro,
+
+          pagina:
+            pagina,
+
+          scrollY:
+            current.restoreScroll
+              ? current.scrollY
+              : 0,
+
+          restoreScroll:
+            current.restoreScroll,
+        })
+      );
+    } catch {
+      // Si sessionStorage no está disponible,
+      // Inventario continúa funcionando normalmente.
+    }
+  }, [
+    catFiltro,
+    pagina,
+  ]);
+
+  const requestInventoryRefresh =
+    (message) => {
+      try {
+        sessionStorage.setItem(
+          INVENTORY_LOCATION_KEY,
+          JSON.stringify({
+            categoria:
+              catFiltro,
+
+            pagina:
+              pagina,
+
+            scrollY:
+              document.querySelector("main")
+                ?.scrollTop ||
+              window.scrollY ||
+              0,
+
+            restoreScroll:
+              true,
+          })
+        );
+      } catch {
+        // El refresh sigue funcionando aunque
+        // no se pueda guardar la posición.
+      }
+
+      requestAppRefresh(
+        null,
+        message
+      );
+    };
 
   const realtimeTables = useMemo(
     () => ["inventario", "reservas_inventario", "ventas", "movimientos_inventario"],
@@ -383,6 +515,72 @@ export default function InventoryPage({
     setPagina(1);
   }, [
     inventoryPerPage,
+  ]);
+
+  useEffect(() => {
+    if (
+      cargando ||
+      !savedInventoryLocation
+        .restoreScroll
+    ) {
+      return;
+    }
+
+    const scrollY =
+      savedInventoryLocation
+        .scrollY || 0;
+
+    const restorePosition =
+      window.setTimeout(() => {
+        const mainContent =
+          document.querySelector(
+            "main"
+          );
+
+        if (mainContent) {
+          mainContent.scrollTo({
+            top: scrollY,
+            left: 0,
+            behavior: "instant",
+          });
+        } else {
+          window.scrollTo({
+            top: scrollY,
+            left: 0,
+            behavior: "instant",
+          });
+        }
+
+        try {
+          sessionStorage.setItem(
+            INVENTORY_LOCATION_KEY,
+            JSON.stringify({
+              categoria:
+                catFiltro,
+
+              pagina:
+                pagina,
+
+              scrollY: 0,
+              restoreScroll:
+                false,
+            })
+          );
+        } catch {
+          // No afecta el funcionamiento.
+        }
+      }, 0);
+
+    return () => {
+      window.clearTimeout(
+        restorePosition
+      );
+    };
+  }, [
+    cargando,
+    savedInventoryLocation,
+    catFiltro,
+    pagina,
   ]);
 
   const categorias =
@@ -597,12 +795,12 @@ export default function InventoryPage({
               ? "Alekey revisó automáticamente la cola FIFO y asignó el stock disponible a los pedidos en revisión."
               : "El stock fue actualizado correctamente.",
             icon: "success",
-            timer: 1000,
+            timer: 450,
             showConfirmButton: false,
           });
         }
 
-        requestAppRefresh(null, "Actualizando inventario y pedidos...");
+        requestInventoryRefresh("Actualizando inventario y pedidos...");
       } catch (error) {
         console.error(
           error
@@ -654,12 +852,11 @@ export default function InventoryPage({
         title: `+${result.value} agregado`,
         html: `<div style="text-align:left;font-size:13px;line-height:1.8"><b>Asignado a pedidos:</b> ${assigned}<br><b>Queda disponible:</b> ${available}<br><b>Sigue pendiente:</b> ${missing}</div>`,
         icon: "success",
-        timer: 1100,
+        timer: 450,
         showConfirmButton: false,
       });
 
-      requestAppRefresh(
-        null,
+      requestInventoryRefresh(
         "Repartiendo existencias y actualizando pedidos..."
       );
     } catch (error) {
@@ -694,8 +891,8 @@ export default function InventoryPage({
       muteOwnChanges();
       await moveReservationPriority(result.value, result.isConfirmed ? "arriba" : "abajo");
       clearChanges();
-      await Swal.fire({ title: "Prioridad actualizada", text: "Afectará las próximas unidades que entren; no quita piezas ya asignadas.", icon: "success", timer: 900, showConfirmButton: false });
-      requestAppRefresh(null, "Actualizando prioridad de pedidos...");
+      await Swal.fire({ title: "Prioridad actualizada", text: "Afectará las próximas unidades que entren; no quita piezas ya asignadas.", icon: "success", timer: 450, showConfirmButton: false });
+      requestInventoryRefresh("Actualizando prioridad de pedidos...");
     } catch (error) {
       await Swal.fire("Error", error.message || "No se pudo cambiar la prioridad.", "error");
     }
@@ -863,12 +1060,12 @@ export default function InventoryPage({
             "success",
 
           timer:
-            1000,
+            450,
 
           showConfirmButton:
             false,
         });
-        requestAppRefresh(null, "Actualizando producto...");
+        requestInventoryRefresh("Actualizando producto...");
       } catch (error) {
         await Swal.fire(
           "Error",
@@ -924,12 +1121,11 @@ export default function InventoryPage({
           title: "Producto agregado",
           text: "El producto se agregó correctamente al inventario.",
           icon: "success",
-          timer: 1000,
+          timer: 450,
           showConfirmButton: false,
         });
 
-        requestAppRefresh(
-          null,
+        requestInventoryRefresh(
           "Actualizando el inventario..."
         );
       } catch (error) {
@@ -1010,12 +1206,11 @@ export default function InventoryPage({
           title: "Producto eliminado",
           text: "El producto se eliminó correctamente.",
           icon: "success",
-          timer: 1000,
+          timer: 450,
           showConfirmButton: false,
         });
 
-        requestAppRefresh(
-          null,
+        requestInventoryRefresh(
           "Actualizando el inventario..."
         );
       } catch (error) {

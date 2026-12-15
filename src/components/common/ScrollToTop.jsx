@@ -5,7 +5,24 @@ export default function ScrollToTop({ trigger }) {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    const mainContent = document.querySelector("main");
+    if (pathname === "/inventario") {
+      try {
+        const saved = JSON.parse(
+          sessionStorage.getItem(
+            "alekey_inventory_location"
+          ) || "null"
+        );
+
+        if (saved?.restoreScroll === true) {
+          return;
+        }
+      } catch {
+        // Continúa con el comportamiento normal.
+      }
+    }
+
+    const mainContent =
+      document.querySelector("main");
 
     if (mainContent) {
       mainContent.scrollTo({
