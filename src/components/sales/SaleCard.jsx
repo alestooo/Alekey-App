@@ -25,6 +25,12 @@ import {
 } from "../../constants/payments";
 
 import {
+  SALE_STATUS,
+  getSaleStatus,
+  getSaleStatusMeta,
+} from "../../constants/saleStatus";
+
+import {
   currency,
   formatPhone,
 } from "../../utils/formatters";
@@ -51,8 +57,6 @@ export default function SaleCard({
   folderOptions = [],
   grupoEditId = "",
   setGrupoEditId,
-  onGroupEditChange,
-  displayName = "",
 
   onStartEdit,
   onCancelEdit,
@@ -70,6 +74,10 @@ export default function SaleCard({
   onAddLine,
   onDeleteLine,
   onEditDiscount,
+
+  onSendToReview,
+  onConfirmSale,
+  onDeliverSale,
 }) {
   const data =
     editing
@@ -237,6 +245,32 @@ export default function SaleCard({
     data.metodo_pago ||
     PAYMENT_PLACEHOLDER;
 
+  const estadoPedido =
+    getSaleStatus(
+      venta.estado
+    );
+
+  const estadoMeta =
+    getSaleStatusMeta(
+      estadoPedido
+    );
+
+  const esBorrador =
+    estadoPedido ===
+    SALE_STATUS.DRAFT;
+
+  const esRevision =
+    estadoPedido ===
+    SALE_STATUS.REVIEW;
+
+  const esConfirmado =
+    estadoPedido ===
+    SALE_STATUS.CONFIRMED;
+
+  const esEntregado =
+    estadoPedido ===
+    SALE_STATUS.DELIVERED;
+
   return (
     <article
       style={{
@@ -257,6 +291,19 @@ export default function SaleCard({
         overflow-hidden
       `}
     >
+      <div className="px-5 lg:px-7 pt-5 flex items-center justify-between gap-3">
+        <span className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-[8px] uppercase tracking-widest font-black ${estadoMeta.className}`}>
+          <span>{estadoMeta.icon}</span>
+          {estadoMeta.label}
+        </span>
+
+        {!esBorrador && (
+          <span className="text-[7px] uppercase tracking-widest text-slate-400 dark:text-slate-500">
+            {esRevision ? "Inventario asignado · editable" : esConfirmado ? "Pedido bloqueado" : "Pedido cerrado"}
+          </span>
+        )}
+      </div>
+
       {/* =================================
           DEBE
       ================================= */}
@@ -265,7 +312,7 @@ export default function SaleCard({
         <button
           type="button"
           onClick={
-            editing
+            editing || !(esBorrador || esRevision)
               ? undefined
               : onStartEdit
           }
@@ -423,23 +470,12 @@ export default function SaleCard({
                       }
                       onChange={(
                         event
-                      ) => {
-                        const value =
+                      ) =>
+                        setGrupoEditId?.(
                           event.target
-                            .value;
-
-                        if (
-                          onGroupEditChange
-                        ) {
-                          onGroupEditChange(
-                            value
-                          );
-                        } else {
-                          setGrupoEditId?.(
-                            value
-                          );
-                        }
-                      }}
+                            .value
+                        )
+                      }
                       className="
                         sale-edit-input
                         w-full
@@ -690,7 +726,6 @@ export default function SaleCard({
                       "
                     >
                       {
-                        displayName ||
                         data.nombre
                       }
                     </h3>
@@ -793,9 +828,11 @@ export default function SaleCard({
                       <button
                         type="button"
                         onClick={
-                          onStartEdit
+                          (esBorrador || esRevision)
+                            ? onStartEdit
+                            : undefined
                         }
-                        title="Editar método de pago"
+                        title={(esBorrador || esRevision) ? "Editar método de pago" : "Método de pago"}
                         className={`
                           px-3
                           py-1.5
@@ -919,12 +956,13 @@ export default function SaleCard({
               </>
             ) : (
               <>
+                {(esBorrador || esRevision) && (
                 <button
                   type="button"
                   onClick={
                     onStartEdit
                   }
-                  title="Editar"
+                  title={esRevision ? "Editar pedido en revisión" : "Editar borrador"}
                   className="
                     sale-action-button
                     text-slate-400
@@ -934,8 +972,9 @@ export default function SaleCard({
                     size={17}
                   />
                 </button>
+                )}
 
-                {inFolder ? (
+                {(inFolder ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -972,7 +1011,7 @@ export default function SaleCard({
                       size={17}
                     />
                   </button>
-                )}
+                ))}
 
                 <button
                   type="button"
@@ -999,7 +1038,15 @@ export default function SaleCard({
                       venta.id
                     )
                   }
-                  title="Eliminar"
+                  title={
+                    esRevision
+                      ? "Eliminar y devolver/reasignar inventario"
+                      : esConfirmado
+                        ? "Eliminar sin devolver inventario"
+                        : esEntregado
+                          ? "Eliminar pedido entregado"
+                          : "Eliminar borrador"
+                  }
                   className="
                     sale-action-button
                     text-red-400
@@ -1551,41 +1598,28 @@ export default function SaleCard({
                           )
                         }
                       />
-                    ) : Number(
-                        item.pendiente
-                      ) > 0 ? (
-                      <span
-                        className="
-                          inline-flex
-                          px-3
-                          py-1.5
-                          rounded-xl
-                          bg-red-50
-                          text-[#F79598]
-                          text-[8px]
-                          uppercase
-                        "
-                      >
-                        {
-                          item.pendiente
-                        }{" "}
-                        pendiente
-                      </span>
                     ) : (
-                      <span
-                        className="
-                          inline-flex
-                          px-3
-                          py-1.5
-                          rounded-xl
-                          bg-emerald-50
-                          text-emerald-500
-                          text-[8px]
-                          uppercase
-                        "
-                      >
-                        OK
-                      </span>
+                      <div className="flex flex-col items-center gap-1">
+                        {Number(item.ultima_asignacion) > 0 && (
+                          <span className="inline-flex px-3 py-1 rounded-xl bg-sky-50 text-sky-500 text-[7px] uppercase font-black">
+                            +{Number(item.ultima_asignacion)} agregadas
+                          </span>
+                        )}
+                        {Number(item.pendiente) > 0 ? (
+                          <span className="inline-flex px-3 py-1.5 rounded-xl bg-red-50 text-[#F79598] text-[8px] uppercase">
+                            {item.pendiente} pendiente
+                          </span>
+                        ) : (
+                          <span className="inline-flex px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-500 text-[8px] uppercase">
+                            COMPLETO
+                          </span>
+                        )}
+                        {item.inventario_id && Number(item.asignado) >= 0 && (
+                          <span className="text-[7px] uppercase tracking-widest text-slate-400">
+                            {Number(item.asignado) || 0}/{Number(item.cant) || 0} asignadas
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -1800,6 +1834,32 @@ export default function SaleCard({
               )}
             </strong>
           )}
+        </div>
+      )}
+
+      {!editing && !esEntregado && (
+        <div className="px-6 lg:px-8 py-4 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+          {esBorrador && (
+            <button type="button" onClick={onSendToReview} className="px-5 py-3 rounded-2xl bg-amber-50 text-amber-700 text-[9px] uppercase tracking-widest font-black hover:bg-amber-500 hover:text-white transition-all dark:bg-amber-500/10 dark:text-amber-300">
+              Enviar a revisión →
+            </button>
+          )}
+          {esRevision && (
+            <button type="button" onClick={onConfirmSale} className="px-5 py-3 rounded-2xl bg-emerald-50 text-emerald-700 text-[9px] uppercase tracking-widest font-black hover:bg-emerald-500 hover:text-white transition-all dark:bg-emerald-500/10 dark:text-emerald-300">
+              Confirmar pedido →
+            </button>
+          )}
+          {esConfirmado && (
+            <button type="button" onClick={onDeliverSale} className="px-5 py-3 rounded-2xl bg-blue-50 text-blue-700 text-[9px] uppercase tracking-widest font-black hover:bg-blue-500 hover:text-white transition-all dark:bg-blue-500/10 dark:text-blue-300">
+              Marcar entregado →
+            </button>
+          )}
+        </div>
+      )}
+
+      {esEntregado && (
+        <div className="px-6 lg:px-8 py-4 border-t border-blue-100 bg-blue-50/60 text-blue-700 text-[8px] uppercase tracking-widest font-black dark:bg-blue-500/10 dark:border-blue-500/20 dark:text-blue-300">
+          🔒 Pedido entregado · PDF, mover a carpeta existente o eliminar
         </div>
       )}
 

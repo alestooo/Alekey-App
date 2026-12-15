@@ -2,6 +2,10 @@ import {
   supabase,
 } from "../lib/supabase";
 
+import {
+  setInventoryStockSafely,
+} from "./reservationsService";
+
 const BLOCK_SIZE = 1000;
 
 export async function getActiveInventory() {
@@ -122,25 +126,10 @@ export async function updateInventoryStock(
   id,
   stock
 ) {
-  const {
-    data,
-    error,
-  } = await supabase
-    .from("inventario")
-    .update({
-      stock,
-
-      updated_at:
-        new Date().toISOString(),
-    })
-    .eq("id", id)
-    .select();
-
-  if (error) {
-    throw error;
-  }
-
-  return data || [];
+  return setInventoryStockSafely(
+    id,
+    stock
+  );
 }
 
 export async function createInventoryItem(

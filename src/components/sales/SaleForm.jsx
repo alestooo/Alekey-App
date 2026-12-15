@@ -30,6 +30,8 @@ import {
   supabase,
 } from "../../lib/supabase";
 
+import { requestAppRefresh } from "../../utils/appRefresh";
+
 import {
   createFolder,
   getFolders,
@@ -82,45 +84,6 @@ const normalizeFolderName =
     String(value || "")
       .trim()
       .toUpperCase();
-
-const parseFolderLocation =
-  (value = "") => {
-    const parts =
-      String(value || "")
-        .split(",")
-        .map((part) =>
-          part.trim()
-        )
-        .filter(Boolean);
-
-    const provincia =
-      parts[0] || "";
-
-    const canton =
-      parts[1] || "";
-
-    if (
-      !provincia ||
-      !UBICACIONES_CR[
-        provincia
-      ]
-    ) {
-      return {
-        provincia: "",
-        canton: "",
-      };
-    }
-
-    return {
-      provincia,
-      canton:
-        UBICACIONES_CR[
-          provincia
-        ]?.includes(canton)
-          ? canton
-          : "",
-    };
-  };
 
 const createEmptyItem =
   () => ({
@@ -312,92 +275,22 @@ export default function SaleForm({
     cargarGrupos();
   }, []);
 
-  const aplicarDatosDelGrupo =
-    (folder) => {
-      if (!folder) {
-        return;
-      }
-
-      const telefonoGrupo =
-        String(
-          folder.telefono ||
-            ""
-        ).trim();
-
-      if (telefonoGrupo) {
-        setTel(
-          formatPhone(
-            telefonoGrupo
-          )
-        );
-      }
-
-      const location =
-        parseFolderLocation(
-          folder.direccion ||
-            ""
-        );
-
-      if (location.provincia) {
-        setProvincia(
-          location.provincia
-        );
-
-        setDireccion(
-          location.canton
-        );
-      }
-    };
-
   const crearNuevoGrupo =
     async () => {
-      const provinceOptions =
-        Object.keys(
-          UBICACIONES_CR
-        )
-          .map(
-            (provinciaItem) =>
-              `<option value="${provinciaItem}">${provinciaItem}</option>`
-          )
-          .join("");
-
       const {
-        value: grupoData,
+        value: nombreGrupo,
       } = await Swal.fire({
         title:
           "Nuevo Grupo / Centro",
 
         text:
-          "Nombre obligatorio. Teléfono y ubicación son opcionales y se autocompletarán al usar este grupo.",
+          "Se creará también en Centros Educativos.",
 
-        html: `
-          <div style="display:grid; gap:12px; text-align:left; margin-top:14px;">
-            <label style="font-size:12px; font-weight:700;">
-              Nombre del grupo / centro
-              <input id="swal-group-name" class="swal2-input" style="width:100%; margin:6px 0 0;" placeholder="Ej: Escuela Gran Samaria" />
-            </label>
+        input:
+          "text",
 
-            <label style="font-size:12px; font-weight:700;">
-              Teléfono (opcional)
-              <input id="swal-group-phone" class="swal2-input" style="width:100%; margin:6px 0 0;" inputmode="numeric" placeholder="8888-8888" />
-            </label>
-
-            <label style="font-size:12px; font-weight:700;">
-              Provincia (opcional)
-              <select id="swal-group-province" class="swal2-select" style="width:100%; margin:6px 0 0;">
-                <option value="">Provincia...</option>
-                ${provinceOptions}
-              </select>
-            </label>
-
-            <label style="font-size:12px; font-weight:700;">
-              Cantón (opcional)
-              <select id="swal-group-canton" class="swal2-select" style="width:100%; margin:6px 0 0;" disabled>
-                <option value="">Cantón...</option>
-              </select>
-            </label>
-          </div>
-        `,
+        inputPlaceholder:
+          "Ej: CTP CIT",
 
         showCancelButton:
           true,
@@ -411,131 +304,28 @@ export default function SaleForm({
         confirmButtonColor:
           "#8ED4BE",
 
-        didOpen: () => {
-          const province =
-            document.getElementById(
-              "swal-group-province"
-            );
+        inputValidator:
+          (value) => {
+            if (
+              !String(
+                value || ""
+              ).trim()
+            ) {
+              return "Escribe un nombre para el grupo.";
+            }
 
-          const canton =
-            document.getElementById(
-              "swal-group-canton"
-            );
-
-          const syncCantons =
-            () => {
-              const value =
-                province?.value ||
-                "";
-
-              const cantons =
-                UBICACIONES_CR[
-                  value
-                ] || [];
-
-              if (!canton) {
-                return;
-              }
-
-              canton.innerHTML =
-                '<option value="">Cantón...</option>' +
-                cantons
-                  .map(
-                    (item) =>
-                      `<option value="${item}">${item}</option>`
-                  )
-                  .join("");
-
-              canton.disabled =
-                !value;
-            };
-
-          province?.addEventListener(
-            "change",
-            syncCantons
-          );
-        },
-
-        preConfirm: () => {
-          const nombreGrupo =
-            String(
-              document.getElementById(
-                "swal-group-name"
-              )?.value ||
-                ""
-            ).trim();
-
-          const telefono =
-            formatPhone(
-              document.getElementById(
-                "swal-group-phone"
-              )?.value ||
-                ""
-            );
-
-          const provinciaGrupo =
-            String(
-              document.getElementById(
-                "swal-group-province"
-              )?.value ||
-                ""
-            );
-
-          const cantonGrupo =
-            String(
-              document.getElementById(
-                "swal-group-canton"
-              )?.value ||
-                ""
-            );
-
-          if (!nombreGrupo) {
-            Swal.showValidationMessage(
-              "Escribe un nombre para el grupo."
-            );
-            return false;
-          }
-
-          const digits =
-            telefono.replace(
-              /\D/g,
-              ""
-            );
-
-          if (
-            telefono &&
-            digits.length !==
-              8
-          ) {
-            Swal.showValidationMessage(
-              "El teléfono debe tener 8 dígitos o quedar vacío."
-            );
-            return false;
-          }
-
-          return {
-            nombre:
-              nombreGrupo,
-            telefono,
-            direccion:
-              provinciaGrupo &&
-              cantonGrupo
-                ? `${provinciaGrupo}, ${cantonGrupo}`
-                : provinciaGrupo ||
-                  "",
-          };
-        },
+            return null;
+          },
       });
-
-      if (!grupoData) {
-        return;
-      }
 
       const limpio =
         String(
-          grupoData.nombre ||
-            ""
+          nombreGrupo || ""
         ).trim();
+
+      if (!limpio) {
+        return;
+      }
 
       if (
         SYSTEM_FOLDER_NAMES.has(
@@ -579,10 +369,6 @@ export default function SaleForm({
           )
         );
 
-        aplicarDatosDelGrupo(
-          existente
-        );
-
         await Swal.fire({
           title:
             "Grupo seleccionado",
@@ -622,14 +408,6 @@ export default function SaleForm({
             nombre:
               limpio,
 
-            telefono:
-              grupoData.telefono ||
-              "",
-
-            direccion:
-              grupoData.direccion ||
-              "",
-
             orden:
               maxOrder + 1,
           });
@@ -643,19 +421,20 @@ export default function SaleForm({
           );
         }
 
-        setCarpetas([
-          ...(actuales || []),
-          nuevaCarpeta,
-        ]);
+        const actualizadas =
+          [
+            ...(actuales || []),
+            nuevaCarpeta,
+          ];
+
+        setCarpetas(
+          actualizadas
+        );
 
         setGrupoId(
           String(
             nuevaCarpeta.id
           )
-        );
-
-        aplicarDatosDelGrupo(
-          nuevaCarpeta
         );
       } catch (error) {
         console.error(
@@ -693,19 +472,6 @@ export default function SaleForm({
       setGrupoId(
         value
       );
-
-      const folder =
-        gruposDisponibles.find(
-          (item) =>
-            String(item.id) ===
-            String(value)
-        );
-
-      if (folder) {
-        aplicarDatosDelGrupo(
-          folder
-        );
-      }
     };
 
   const asociarVentaAGrupo =
@@ -1359,103 +1125,6 @@ export default function SaleForm({
 
   /*
    * ========================================
-   * INVENTORY DISCOUNT
-   * ========================================
-   */
-
-  const descontarInventario =
-    async () => {
-      const cantidades =
-        new Map();
-
-      items.forEach(
-        (item) => {
-          if (
-            !item.inventario_id ||
-            item.cat ===
-              "OTROS..."
-          ) {
-            return;
-          }
-
-          const id =
-            String(
-              item.inventario_id
-            );
-
-          cantidades.set(
-            id,
-            (cantidades.get(
-              id
-            ) || 0) +
-              (Number(
-                item.cant
-              ) || 0)
-          );
-        }
-      );
-
-      for (
-        const [
-          id,
-          cantidad,
-        ] of cantidades
-      ) {
-        const producto =
-          inventarioActivo.find(
-            (item) =>
-              String(
-                item.id
-              ) === id
-          );
-
-        if (!producto) {
-          continue;
-        }
-
-        const stockActual =
-          Math.max(
-            0,
-            Number(
-              producto.stock
-            ) || 0
-          );
-
-        const nuevoStock =
-          Math.max(
-            0,
-            stockActual -
-              cantidad
-          );
-
-        const {
-          error,
-        } = await supabase
-          .from(
-            "inventario"
-          )
-          .update({
-            stock:
-              nuevoStock,
-
-            updated_at:
-              new Date().toISOString(),
-          })
-          .eq(
-            "id",
-            producto.id
-          );
-
-        if (error) {
-          throw error;
-        }
-      }
-
-      await refrescarInventario?.();
-    };
-
-  /*
-   * ========================================
    * SAVE
    * ========================================
    */
@@ -1495,9 +1164,7 @@ export default function SaleForm({
                 ) || 0,
 
               pendiente:
-                Number(
-                  item.pendiente
-                ) || 0,
+                0,
 
               inventario_id:
                 item.inventario_id ||
@@ -1516,7 +1183,9 @@ export default function SaleForm({
           generateId();
 
         const nombreFinal =
-          nombre.trim();
+          grupoSeleccionado
+            ? `${nombre.trim()} - ${grupoSeleccionado.nombre}`
+            : nombre.trim();
 
         const nueva = {
           id:
@@ -1524,6 +1193,10 @@ export default function SaleForm({
 
           nombre:
             nombreFinal,
+
+          // Nombre limpio para PDF y documentos externos.
+          nombre_cliente:
+            nombre.trim(),
 
           telefono:
             tel,
@@ -1554,6 +1227,10 @@ export default function SaleForm({
 
           created_at:
             new Date().toISOString(),
+
+          // Toda venta nace como borrador. El backend aparta inventario inmediatamente al guardarla.
+          estado:
+            "borrador",
         };
 
         const ok =
@@ -1592,10 +1269,18 @@ export default function SaleForm({
           });
         }
 
-        await descontarInventario();
+        // Supabase ya creó/recalculó las reservas del borrador de forma transaccional.
+        await Swal.fire({
+          title: "Venta guardada",
+          text: "La venta se guardó correctamente.",
+          icon: "success",
+          timer: 1000,
+          showConfirmButton: false,
+        });
 
-        navigate(
-          "/ventas"
+        requestAppRefresh(
+          "/ventas",
+          "Cargando la venta guardada en el historial..."
         );
       } catch (error) {
         console.error(
@@ -1859,7 +1544,7 @@ export default function SaleForm({
                         text-emerald-500
                       "
                     >
-                      En el historial se mostrará como:{" "}
+                      Se guardará como:{" "}
                       <strong>
                         {nombre.trim()}
                         {" - "}

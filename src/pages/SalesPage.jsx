@@ -42,6 +42,14 @@ import {
 } from "../lib/supabase";
 
 import {
+  confirmSale,
+  deleteSaleSafely,
+  deliverSale,
+  sendSaleToReview,
+  updateReviewSale,
+} from "../services/reservationsService";
+
+import {
   UBICACIONES_CR,
 } from "../constants/locations";
 
@@ -54,14 +62,15 @@ import {
 } from "../contexts/AppSettingsContext";
 
 import ScrollToTop from "../components/common/ScrollToTop";
+import useSectionChanges from "../hooks/useSectionChanges";
 import SaleCard from "../components/sales/SaleCard";
 import SaleFolder from "../components/sales/SaleFolder";
 import SaleFilters from "../components/sales/SaleFilters";
 
 import {
   currency,
-  formatPhone,
 } from "../utils/formatters";
+import { requestAppRefresh } from "../utils/appRefresh";
 
 /*
  * ========================================
@@ -646,6 +655,8 @@ export default function SalesPage({
   onDelete,
   onUpdate,
   inventarioCatalog = [],
+  onRefreshSales,
+  onRefreshInventory,
 }) {
   const {
     salesPerPage,
@@ -667,6 +678,13 @@ export default function SalesPage({
   const [
     estadoFiltro,
     setEstadoFiltro,
+  ] = useState(
+    "todas"
+  );
+
+  const [
+    faseFiltro,
+    setFaseFiltro,
   ] = useState(
     "todas"
   );
@@ -697,6 +715,71 @@ export default function SalesPage({
     editInitialSnapshot,
     setEditInitialSnapshot,
   ] = useState(null);
+
+  const realtimeTables = useMemo(
+    () => ["ventas", "reservas_inventario", "inventario", "carpetas_centros"],
+    []
+  );
+
+  const {
+    hasChanges,
+    clearChanges,
+    muteOwnChanges,
+  } = useSectionChanges({
+    section: "ventas",
+    tables: realtimeTables,
+  });
+
+  const refrescarDatosRelacionados = async ({
+    incluirCarpetas = true,
+  } = {}) => {
+    muteOwnChanges(2600);
+
+    await Promise.all([
+      onRefreshSales?.(),
+      onRefreshInventory?.(),
+    ]);
+
+    if (incluirCarpetas) {
+      await obtenerCarpetas?.();
+    }
+
+    clearChanges();
+  };
+
+  const recargarPaginaCompleta = (delay = 0) => {
+    window.setTimeout(() => {
+      requestAppRefresh(
+        null,
+        "Actualizando ventas, inventario y pedidos..."
+      );
+    }, delay);
+  };
+
+  useEffect(() => {
+    if (!hasChanges || editId) return;
+    const timer = window.setTimeout(() => {
+      refrescarDatosRelacionados();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [hasChanges, editId]);
+
+  const actualizarCambiosExternos = async () => {
+    if (editId) {
+      const result = await Swal.fire({
+        title: "Tienes una edición abierta",
+        text: "Actualizar ahora descartaría lo que todavía no guardaste.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Descartar y actualizar",
+        cancelButtonText: "Seguir editando",
+        confirmButtonColor: "#F79598",
+      });
+      if (!result.isConfirmed) return;
+      cancelarEdicion();
+    }
+    await refrescarDatosRelacionados();
+  };
 
   const [
     carpetas,
@@ -1180,246 +1263,31 @@ export default function SalesPage({
    * ========================================
    */
 
-  const abrirFormularioCarpeta =
-    async (folder = null) => {
-      const location =
-        obtenerUbicacionVenta(
-          folder?.direccion ||
-            ""
-        );
-
-      const provinceOptions =
-        Object.keys(
-          UBICACIONES_CR
-        )
-          .map(
-            (provincia) =>
-              `<option value="${provincia}">${provincia}</option>`
-          )
-          .join("");
-
-      const result =
+  const crearCarpeta =
+    async () => {
+      const {
+        value: nombre,
+      } =
         await Swal.fire({
           title:
-            folder
-              ? "Editar Centro Educativo"
-              : "Nuevo Centro Educativo",
+            "Nuevo Centro Educativo",
 
-          html: `
-            <div style="display:grid; gap:12px; text-align:left; margin-top:14px;">
-              <label style="font-size:12px; font-weight:700;">
-                Nombre
-                <input id="swal-folder-name" class="swal2-input" style="width:100%; margin:6px 0 0;" placeholder="Ej: Escuela Gran Samaria" />
-              </label>
+          input:
+            "text",
 
-              <label style="font-size:12px; font-weight:700;">
-                Teléfono (opcional)
-                <input id="swal-folder-phone" class="swal2-input" style="width:100%; margin:6px 0 0;" inputmode="numeric" placeholder="8888-8888" />
-              </label>
-
-              <label style="font-size:12px; font-weight:700;">
-                Provincia (opcional)
-                <select id="swal-folder-province" class="swal2-select" style="width:100%; margin:6px 0 0;">
-                  <option value="">Provincia...</option>
-                  ${provinceOptions}
-                </select>
-              </label>
-
-              <label style="font-size:12px; font-weight:700;">
-                Cantón (opcional)
-                <select id="swal-folder-canton" class="swal2-select" style="width:100%; margin:6px 0 0;" disabled>
-                  <option value="">Cantón...</option>
-                </select>
-              </label>
-            </div>
-          `,
+          inputPlaceholder:
+            "Ej: Escuela San José",
 
           showCancelButton:
             true,
 
-          confirmButtonText:
-            folder
-              ? "Guardar"
-              : "Crear centro",
-
-          cancelButtonText:
-            "Cancelar",
-
           confirmButtonColor:
             "#8ED4BE",
-
-          didOpen: () => {
-            const nameInput =
-              document.getElementById(
-                "swal-folder-name"
-              );
-
-            const phoneInput =
-              document.getElementById(
-                "swal-folder-phone"
-              );
-
-            const province =
-              document.getElementById(
-                "swal-folder-province"
-              );
-
-            const canton =
-              document.getElementById(
-                "swal-folder-canton"
-              );
-
-            if (nameInput) {
-              nameInput.value =
-                folder?.nombre ||
-                "";
-            }
-
-            if (phoneInput) {
-              phoneInput.value =
-                folder?.telefono ||
-                "";
-            }
-
-            const syncCantons =
-              (selectedCanton = "") => {
-                const value =
-                  province?.value ||
-                  "";
-
-                const cantons =
-                  UBICACIONES_CR[
-                    value
-                  ] || [];
-
-                if (!canton) {
-                  return;
-                }
-
-                canton.innerHTML =
-                  '<option value="">Cantón...</option>' +
-                  cantons
-                    .map(
-                      (item) =>
-                        `<option value="${item}">${item}</option>`
-                    )
-                    .join("");
-
-                canton.disabled =
-                  !value;
-
-                if (
-                  selectedCanton &&
-                  cantons.includes(
-                    selectedCanton
-                  )
-                ) {
-                  canton.value =
-                    selectedCanton;
-                }
-              };
-
-            if (
-              province &&
-              location.provincia
-            ) {
-              province.value =
-                location.provincia;
-
-              syncCantons(
-                location.canton
-              );
-            }
-
-            province?.addEventListener(
-              "change",
-              () =>
-                syncCantons()
-            );
-          },
-
-          preConfirm: () => {
-            const nombre =
-              String(
-                document.getElementById(
-                  "swal-folder-name"
-                )?.value ||
-                  ""
-              ).trim();
-
-            const telefono =
-              formatPhone(
-                document.getElementById(
-                  "swal-folder-phone"
-                )?.value ||
-                  ""
-              );
-
-            const provincia =
-              String(
-                document.getElementById(
-                  "swal-folder-province"
-                )?.value ||
-                  ""
-              );
-
-            const canton =
-              String(
-                document.getElementById(
-                  "swal-folder-canton"
-                )?.value ||
-                  ""
-              );
-
-            if (!nombre) {
-              Swal.showValidationMessage(
-                "Escribe un nombre para el centro."
-              );
-              return false;
-            }
-
-            const digits =
-              telefono.replace(
-                /\D/g,
-                ""
-              );
-
-            if (
-              telefono &&
-              digits.length !==
-                8
-            ) {
-              Swal.showValidationMessage(
-                "El teléfono debe tener 8 dígitos o quedar vacío."
-              );
-              return false;
-            }
-
-            return {
-              nombre,
-              telefono,
-              direccion:
-                provincia &&
-                canton
-                  ? `${provincia}, ${canton}`
-                  : provincia ||
-                    "",
-            };
-          },
         });
 
-      return (
-        result.value ||
-        null
-      );
-    };
-
-  const crearCarpeta =
-    async () => {
-      const values =
-        await abrirFormularioCarpeta();
-
-      if (!values) {
+      if (
+        !nombre?.trim()
+      ) {
         return;
       }
 
@@ -1429,7 +1297,7 @@ export default function SalesPage({
           PENDING_FOLDER,
         ].includes(
           normalizeFolderName(
-            values.nombre
+            nombre
           )
         )
       ) {
@@ -1463,21 +1331,14 @@ export default function SalesPage({
         .insert([
           {
             nombre:
-              values.nombre,
-
-            telefono:
-              values.telefono ||
-              "",
-
-            direccion:
-              values.direccion ||
-              "",
+              nombre.trim(),
 
             ids_ventas:
               [],
 
             orden:
-              maxOrder + 1,
+              maxOrder +
+              1,
           },
         ]);
 
@@ -1492,6 +1353,16 @@ export default function SalesPage({
       }
 
       await obtenerCarpetas();
+
+      await Swal.fire({
+        title: "Centro creado",
+        text: "El centro educativo se creó correctamente.",
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
 
   const eliminarCarpeta =
@@ -1530,7 +1401,7 @@ export default function SalesPage({
         return;
       }
 
-      await supabase
+      const { error } = await supabase
         .from(
           "carpetas_centros"
         )
@@ -1540,7 +1411,20 @@ export default function SalesPage({
           folder.id
         );
 
-      await obtenerCarpetas();
+      if (error) {
+        await Swal.fire("Error", error.message, "error");
+        return;
+      }
+
+      await Swal.fire({
+        title: "Centro eliminado",
+        text: "El centro se eliminó correctamente. Los pedidos siguen en el historial.",
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
 
   const editarNombreCarpeta =
@@ -1555,64 +1439,56 @@ export default function SalesPage({
         return;
       }
 
-      const values =
-        await abrirFormularioCarpeta(
-          folder
-        );
+      const {
+        value: nombre,
+      } =
+        await Swal.fire({
+          title:
+            "Editar nombre",
 
-      if (!values) {
-        return;
-      }
+          input:
+            "text",
+
+          inputValue:
+            folder.nombre,
+
+          showCancelButton:
+            true,
+        });
 
       if (
-        [
-          DEBT_FOLDER,
-          PENDING_FOLDER,
-        ].includes(
-          normalizeFolderName(
-            values.nombre
-          )
-        )
+        !nombre?.trim()
       ) {
-        await Swal.fire(
-          "Nombre reservado",
-          "DEBE y PENDIENTES son carpetas automáticas.",
-          "info"
-        );
-
         return;
       }
 
-      const { error } =
-        await supabase
-          .from(
-            "carpetas_centros"
-          )
-          .update({
-            nombre:
-              values.nombre,
-            telefono:
-              values.telefono ||
-              "",
-            direccion:
-              values.direccion ||
-              "",
-          })
-          .eq(
-            "id",
-            folder.id
-          );
+      const { error } = await supabase
+        .from(
+          "carpetas_centros"
+        )
+        .update({
+          nombre:
+            nombre.trim(),
+        })
+        .eq(
+          "id",
+          folder.id
+        );
 
       if (error) {
-        await Swal.fire(
-          "Error",
-          error.message,
-          "error"
-        );
+        await Swal.fire("Error", error.message, "error");
         return;
       }
 
-      await obtenerCarpetas();
+      await Swal.fire({
+        title: "Centro actualizado",
+        text: "El nombre se guardó correctamente.",
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
 
   /*
@@ -1849,127 +1725,51 @@ export default function SalesPage({
         return;
       }
 
-      try {
-        await Promise.all(
-          disponibles.map(
-            async (item) => {
-              const ids =
-                (
-                  item.ids_ventas ||
-                  []
-                ).filter(
-                  (id) =>
-                    String(id) !==
-                    String(
-                      ventaId
-                    )
-                );
+      const ids =
+        folder.ids_ventas ||
+        [];
 
-              if (
-                String(item.id) ===
-                String(folder.id)
-              ) {
-                ids.push(
-                  ventaId
-                );
-              }
-
-              const { error } =
-                await supabase
-                  .from(
-                    "carpetas_centros"
-                  )
-                  .update({
-                    ids_ventas:
-                      ids,
-                  })
-                  .eq(
-                    "id",
-                    item.id
-                  );
-
-              if (error) {
-                throw error;
-              }
-            }
-          )
-        );
-
-        const venta =
-          ventas.find(
-            (item) =>
-              String(item.id) ===
-              String(ventaId)
-          );
-
-        if (venta) {
-          const location =
-            obtenerUbicacionVenta(
-              folder.direccion ||
-                ""
-            );
-
-          const telefonoGrupo =
+      if (
+        ids.some(
+          (id) =>
+            String(id) ===
             String(
-              folder.telefono ||
-                ""
-            ).trim();
+              ventaId
+            )
+        )
+      ) {
+        return;
+      }
 
-          const direccionGrupo =
-            location.provincia &&
-            location.canton
-              ? `${location.provincia}, ${location.canton}`
-              : location.provincia ||
-                "";
-
-          if (
-            telefonoGrupo ||
-            direccionGrupo
-          ) {
-            const ok =
-              await onUpdate?.(
-                ventaId,
-                {
-                  ...venta,
-                  telefono:
-                    telefonoGrupo
-                      ? formatPhone(
-                          telefonoGrupo
-                        )
-                      : venta.telefono,
-                  direccion:
-                    direccionGrupo ||
-                    venta.direccion,
-                }
-              );
-
-            if (ok === false) {
-              throw new Error(
-                "No se pudieron aplicar los datos del centro a la venta."
-              );
-            }
-          }
-        }
-
-        await obtenerCarpetas();
-      } catch (error) {
-        console.error(
-          "Error agregando venta al centro:",
-          error
+      const { error } = await supabase
+        .from(
+          "carpetas_centros"
+        )
+        .update({
+          ids_ventas: [
+            ...ids,
+            ventaId,
+          ],
+        })
+        .eq(
+          "id",
+          folder.id
         );
 
-        await Swal.fire({
-          title:
-            "No se pudo completar",
-          text:
-            error.message ||
-            "No se pudo agregar la venta al centro.",
-          icon:
-            "error",
-          confirmButtonColor:
-            "#F79598",
-        });
+      if (error) {
+        await Swal.fire("Error", error.message, "error");
+        return;
       }
+
+      await Swal.fire({
+        title: "Pedido movido",
+        text: `El pedido se agregó a ${folder.nombre}.`,
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
 
   const deseleccionarDeCarpeta =
@@ -2015,7 +1815,7 @@ export default function SalesPage({
             )
         );
 
-      await supabase
+      const { error } = await supabase
         .from(
           "carpetas_centros"
         )
@@ -2028,7 +1828,20 @@ export default function SalesPage({
           folder.id
         );
 
-      await obtenerCarpetas();
+      if (error) {
+        await Swal.fire("Error", error.message, "error");
+        return;
+      }
+
+      await Swal.fire({
+        title: "Pedido retirado",
+        text: `El pedido se quitó de ${folder.nombre}.`,
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
 
   /*
@@ -2709,61 +2522,6 @@ export default function SalesPage({
       );
     };
 
-  const cambiarGrupoEnEdicion =
-    (value) => {
-      setGrupoEditId(
-        value
-      );
-
-      const folder =
-        carpetasManuales.find(
-          (item) =>
-            String(item.id) ===
-            String(value)
-        );
-
-      if (!folder) {
-        return;
-      }
-
-      const telefonoGrupo =
-        String(
-          folder.telefono ||
-            ""
-        ).trim();
-
-      if (telefonoGrupo) {
-        setEditCache(
-          (previous) =>
-            previous
-              ? {
-                  ...previous,
-                  telefono:
-                    formatPhone(
-                      telefonoGrupo
-                    ),
-                }
-              : previous
-        );
-      }
-
-      const location =
-        obtenerUbicacionVenta(
-          folder.direccion ||
-            ""
-        );
-
-      if (location.provincia) {
-        setProvinciaEdit(
-          location.provincia
-        );
-
-        setCantonEdit(
-          location.canton
-        );
-      }
-    };
-
   const guardarEdicion =
     async (id) => {
       if (
@@ -2799,7 +2557,9 @@ export default function SalesPage({
         ).trim();
 
       const nombreFinal =
-        nombreBase;
+        carpetaSeleccionada
+          ? `${nombreBase} - ${carpetaSeleccionada.nombre}`
+          : nombreBase;
 
       const grupoAnteriorId =
         String(
@@ -2815,16 +2575,36 @@ export default function SalesPage({
             ""
         );
 
-      const result =
-        await onUpdate?.(
-          id,
-          {
-            ...editCache,
-            nombre:
-              nombreFinal,
-            direccion,
-          }
-        );
+      const ventaOriginal = ventas.find(
+        (venta) => String(venta.id) === String(id)
+      );
+
+      const datosEditados = {
+        ...editCache,
+        nombre: nombreFinal,
+        nombre_cliente: nombreBase,
+        direccion,
+      };
+
+      let result;
+      if (ventaOriginal?.estado === "revision") {
+        try {
+          muteOwnChanges();
+          await updateReviewSale(id, datosEditados);
+          await refrescarDatosRelacionados();
+          result = true;
+        } catch (error) {
+          await Swal.fire({
+            title: "No se pudo guardar",
+            text: error.message || "No se pudo recalcular el inventario del pedido.",
+            icon: "error",
+            confirmButtonColor: "#F79598",
+          });
+          result = false;
+        }
+      } else {
+        result = await onUpdate?.(id, datosEditados);
+      }
 
       if (
         result === false
@@ -2973,8 +2753,228 @@ export default function SalesPage({
           confirmButtonColor:
             "#8ED4BE",
         });
+        return;
       }
+
+      await Swal.fire({
+        title: "Venta actualizada",
+        text: "Los cambios se guardaron correctamente.",
+        icon: "success",
+        timer: 900,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
     };
+
+  const eliminarPedido = async (venta) => {
+    const estado = String(venta?.estado || "borrador").toLowerCase();
+
+    const textos = {
+      borrador: {
+        title: "Eliminar borrador",
+        html: `
+          <div style="text-align:left">
+            <p>Este borrador se eliminará permanentemente.</p>
+            <p style="margin-top:10px;color:#64748b;font-size:12px">
+              No hay inventario reservado que devolver.
+            </p>
+          </div>
+        `,
+        requiereCheck: false,
+        modo: "auto",
+      },
+      revision: {
+        title: "Eliminar pedido en revisión",
+        html: `
+          <div style="text-align:left">
+            <p>Se eliminará el pedido y las piezas que tenga asignadas volverán al inventario libre o se reasignarán a otros pedidos pendientes.</p>
+            <label style="display:flex;gap:10px;align-items:flex-start;margin-top:18px;cursor:pointer">
+              <input id="alekey-delete-confirm" type="checkbox" style="margin-top:3px;width:18px;height:18px">
+              <span><b>Estoy seguro.</b> Entiendo que se eliminará el pedido y se devolverán/reasignarán sus productos.</span>
+            </label>
+          </div>
+        `,
+        requiereCheck: true,
+        modo: "devolver",
+      },
+      confirmado: {
+        title: "Eliminar pedido confirmado",
+        html: `
+          <div style="text-align:left">
+            <p>Este pedido se eliminará del historial.</p>
+            <p style="margin-top:10px"><b>Las piezas NO volverán al inventario.</b> Ya fueron consumidas del disponible cuando se asignaron.</p>
+            <label style="display:flex;gap:10px;align-items:flex-start;margin-top:18px;cursor:pointer">
+              <input id="alekey-delete-confirm" type="checkbox" style="margin-top:3px;width:18px;height:18px">
+              <span><b>Estoy seguro.</b> Entiendo que el inventario no será devuelto.</span>
+            </label>
+          </div>
+        `,
+        requiereCheck: true,
+        modo: "sin_devolver",
+      },
+      entregado: {
+        title: "Eliminar pedido entregado",
+        html: `
+          <div style="text-align:left">
+            <p>Este pedido entregado se eliminará del historial.</p>
+            <p style="margin-top:10px"><b>Esta acción no sumará ni restará inventario.</b></p>
+            <label style="display:flex;gap:10px;align-items:flex-start;margin-top:18px;cursor:pointer">
+              <input id="alekey-delete-confirm" type="checkbox" style="margin-top:3px;width:18px;height:18px">
+              <span><b>Estoy seguro.</b> Quiero eliminar definitivamente este pedido.</span>
+            </label>
+          </div>
+        `,
+        requiereCheck: true,
+        modo: "sin_devolver",
+      },
+    };
+
+    const config = textos[estado] || textos.borrador;
+
+    const result = await Swal.fire({
+      title: config.title,
+      html: config.html,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Eliminar definitivamente",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#F79598",
+      cancelButtonColor: "#cbd5e1",
+      didOpen: () => {
+        if (!config.requiereCheck) return;
+        const button = Swal.getConfirmButton();
+        const checkbox = document.getElementById("alekey-delete-confirm");
+        if (!button || !checkbox) return;
+        button.disabled = true;
+        button.style.opacity = "0.45";
+        checkbox.addEventListener("change", () => {
+          button.disabled = !checkbox.checked;
+          button.style.opacity = checkbox.checked ? "1" : "0.45";
+        });
+      },
+      preConfirm: () => {
+        if (!config.requiereCheck) return true;
+        const checkbox = document.getElementById("alekey-delete-confirm");
+        if (!checkbox?.checked) {
+          Swal.showValidationMessage("Debes marcar la casilla para confirmar.");
+          return false;
+        }
+        return true;
+      },
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      muteOwnChanges(3000);
+      const info = await deleteSaleSafely(venta.id, config.modo);
+
+      if (String(editId) === String(venta.id)) {
+        cancelarEdicion();
+      }
+
+      await refrescarDatosRelacionados();
+
+      const devuelto = Number(info?.devuelto || 0);
+      await Swal.fire({
+        title: "Pedido eliminado",
+        text:
+          estado === "revision" && devuelto > 0
+            ? `Se liberaron ${devuelto} pieza(s). Alekey volvió a repartir automáticamente las disponibles según prioridad.`
+            : estado === "confirmado" || estado === "entregado"
+              ? "El pedido fue eliminado sin modificar el inventario."
+              : "El borrador fue eliminado correctamente.",
+        icon: "success",
+        timer: 1100,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
+    } catch (error) {
+      await Swal.fire({
+        title: "No se pudo eliminar",
+        text: error.message || "Ocurrió un error al eliminar el pedido.",
+        icon: "error",
+        confirmButtonColor: "#F79598",
+      });
+    }
+  };
+
+  const avanzarEstadoPedido = async (venta, accion) => {
+    const config = {
+      revision: {
+        title: "Enviar a revisión",
+        text: "Se reservará automáticamente el inventario disponible. El pedido ya no podrá volver a Borrador.",
+        confirmButtonText: "Enviar a revisión",
+        fn: sendSaleToReview,
+      },
+      confirmar: {
+        title: "Confirmar pedido",
+        text: "Solo se puede confirmar cuando todos los productos de inventario estén reservados. Después quedará prácticamente bloqueado.",
+        confirmButtonText: "Confirmar pedido",
+        fn: confirmSale,
+      },
+      entregar: {
+        title: "Marcar como entregado",
+        text: "El pedido quedará marcado como entregado. El inventario ya fue descontado al asignarse en Revisión, así que aquí no se volverá a restar.",
+        confirmButtonText: "Sí, entregar",
+        fn: deliverSale,
+      },
+    }[accion];
+
+    if (!config) return;
+
+    const result = await Swal.fire({
+      title: config.title,
+      text: config.text,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: config.confirmButtonText,
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#8ED4BE",
+      cancelButtonColor: "#cbd5e1",
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      muteOwnChanges();
+      const info = await config.fn(venta.id);
+      await refrescarDatosRelacionados();
+
+      const faltante = Number(info?.faltante || 0);
+      await Swal.fire({
+        title: accion === "revision" ? "Pedido en revisión" : accion === "confirmar" ? "Pedido confirmado" : "Pedido entregado",
+        text: accion === "revision" && faltante > 0
+          ? `Se reservó lo disponible. Aún faltan ${faltante} pieza(s); cuando entre stock se asignarán automáticamente por orden.`
+          : "El cambio se realizó correctamente.",
+        icon: faltante > 0 ? "info" : "success",
+        confirmButtonColor: "#8ED4BE",
+        timer: 1100,
+        showConfirmButton: false,
+      });
+
+      recargarPaginaCompleta();
+    } catch (error) {
+      await Swal.fire({
+        title: "No se pudo avanzar",
+        text: error.message || "Ocurrió un error al cambiar el estado del pedido.",
+        icon: "error",
+        confirmButtonColor: "#F79598",
+      });
+    }
+  };
+
+  const changeBanner = hasChanges ? (
+    <button
+      type="button"
+      onClick={actualizarCambiosExternos}
+      className="mb-5 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-[10px] uppercase tracking-wider text-amber-800 shadow-sm hover:bg-amber-100"
+    >
+      🟡 Hay cambios nuevos relacionados con ventas · Toca para actualizar
+    </button>
+  ) : null;
 
   const renderSaleCard =
     (
@@ -3024,21 +3024,6 @@ export default function SalesPage({
         setGrupoEditId={
           setGrupoEditId
         }
-        onGroupEditChange={
-          cambiarGrupoEnEdicion
-        }
-        displayName={
-          (() => {
-            const folder =
-              obtenerCarpetaManualDeVenta(
-                venta.id
-              );
-
-            return folder
-              ? `${venta.nombre} - ${folder.nombre}`
-              : venta.nombre;
-          })()
-        }
         onStartEdit={() =>
           iniciarEdicion(
             venta
@@ -3057,8 +3042,10 @@ export default function SalesPage({
             venta.id &&
           hayCambiosEnEdicion()
         }
-        onDelete={
-          onDelete
+        onDelete={() =>
+          eliminarPedido(
+            venta
+          )
         }
         onAddToFolder={
           agregarACarpeta
@@ -3080,6 +3067,24 @@ export default function SalesPage({
         }
         onEditDiscount={
           editarDescuento
+        }
+        onSendToReview={() =>
+          avanzarEstadoPedido(
+            venta,
+            "revision"
+          )
+        }
+        onConfirmSale={() =>
+          avanzarEstadoPedido(
+            venta,
+            "confirmar"
+          )
+        }
+        onDeliverSale={() =>
+          avanzarEstadoPedido(
+            venta,
+            "entregar"
+          )
         }
       />
     );
@@ -3217,6 +3222,8 @@ export default function SalesPage({
         <ScrollToTop
           trigger={`${folderView.id}-${page}`}
         />
+
+      {changeBanner}
 
         <button
           type="button"
@@ -3516,6 +3523,8 @@ export default function SalesPage({
           trigger={`folders-${page}`}
         />
 
+      {changeBanner}
+
         <SaleFilters
           title="Centros Educativos."
           subtitle="Organiza tus pedidos por instituciones"
@@ -3772,6 +3781,19 @@ export default function SalesPage({
   const filtradas =
     buscadas.filter(
       (venta) => {
+        const fase =
+          venta.estado ||
+          "borrador";
+
+        if (
+          faseFiltro !==
+            "todas" &&
+          fase !==
+            faseFiltro
+        ) {
+          return false;
+        }
+
         if (
           estadoFiltro ===
           "todas"
@@ -3850,6 +3872,8 @@ export default function SalesPage({
           currentPage
         }
       />
+
+      {changeBanner}
 
       <SaleFilters
         title="Historial de Ventas."
@@ -3961,6 +3985,22 @@ export default function SalesPage({
             setPagina(1);
           }}
         />
+
+        <select
+          value={faseFiltro}
+          onChange={(event) => {
+            setFaseFiltro(event.target.value);
+            setPagina(1);
+          }}
+          className="px-4 py-3 rounded-2xl border border-slate-100 bg-white text-[8px] uppercase tracking-widest text-slate-500 outline-none dark:bg-slate-900 dark:border-slate-800 dark:text-slate-300"
+          title="Filtrar por fase del pedido"
+        >
+          <option value="todas">Todas las fases</option>
+          <option value="borrador">📝 Borrador</option>
+          <option value="revision">🔎 En revisión</option>
+          <option value="confirmado">✅ Confirmado</option>
+          <option value="entregado">📦 Entregado</option>
+        </select>
 
         <span
           className="

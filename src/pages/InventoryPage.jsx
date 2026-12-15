@@ -17,10 +17,19 @@ import {
 } from "../lib/supabase";
 
 import {
+  addInventoryStock,
+  getInventoryReservationSummary,
+  getProductQueue,
+  moveReservationPriority,
+  setInventoryStockSafely,
+} from "../services/reservationsService";
+
+import {
   useAppSettings,
 } from "../contexts/AppSettingsContext";
 
 import ScrollToTop from "../components/common/ScrollToTop";
+import useSectionChanges from "../hooks/useSectionChanges";
 
 import InventoryCard from "../components/inventory/InventoryCard";
 
@@ -34,6 +43,7 @@ import {
 import {
   currency,
 } from "../utils/formatters";
+import { requestAppRefresh } from "../utils/appRefresh";
 
 const BLOCK_SIZE = 1000;
 
@@ -162,6 +172,7 @@ const getVisiblePages = (
 export default function InventoryPage({
   inventarioCatalog = [],
   setInventarioCatalog,
+  onRefreshSales,
 }) {
   const {
     inventoryPerPage,
@@ -207,6 +218,34 @@ export default function InventoryPage({
     paginaBuscada,
     setPaginaBuscada,
   ] = useState("");
+
+  const realtimeTables = useMemo(
+    () => ["inventario", "reservas_inventario", "ventas", "movimientos_inventario"],
+    []
+  );
+
+  const {
+    hasChanges,
+    clearChanges,
+    muteOwnChanges,
+  } = useSectionChanges({
+    section: "inventario",
+    tables: realtimeTables,
+  });
+
+  const refrescarSeccion = async () => {
+    await fetchInventory();
+    await onRefreshSales?.();
+    clearChanges();
+  };
+
+  useEffect(() => {
+    if (!hasChanges) return;
+    const timer = window.setTimeout(() => {
+      refrescarSeccion();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [hasChanges]);
 
   const updateLocalInventory =
     useCallback(
@@ -285,8 +324,41 @@ export default function InventoryPage({
             BLOCK_SIZE;
         }
 
+        const resumenReservas =
+          await getInventoryReservationSummary();
+
+        const resumenMap =
+          new Map(
+            (resumenReservas || []).map(
+              (row) => [
+                String(row.inventario_id),
+                row,
+              ]
+            )
+          );
+
+        const enriquecido =
+          todos.map((item) => {
+            const reserva =
+              resumenMap.get(String(item.id)) || {};
+            const reservado =
+              Number(reserva.reservado) || 0;
+            const faltante =
+              Number(reserva.faltante) || 0;
+
+            return {
+              ...item,
+              reservado,
+              faltante,
+              disponible: Math.max(
+                0,
+                Number(item.stock) || 0
+              ),
+            };
+          });
+
         updateLocalInventory(
-          todos
+          enriquecido
         );
       } catch (error) {
         console.error(
@@ -502,40 +574,41 @@ export default function InventoryPage({
         );
 
       try {
-        const {
-          error,
-        } = await supabase
-          .from(
-            "inventario"
-          )
-          .update({
-            stock:
-              limpio,
-
-            updated_at:
-              new Date().toISOString(),
-          })
-          .eq(
-            "id",
-            id
-          );
-
-        if (error) {
-          throw error;
-        }
-
-        updateLocalInventory(
-          inventario.map(
+        const actual =
+          inventario.find(
             (item) =>
               item.id === id
-                ? {
-                    ...item,
-                    stock:
-                      limpio,
-                  }
-                : item
-          )
-        );
+          );
+
+        const diferencia =
+          limpio -
+          (Number(actual?.stock) || 0);
+
+        const resultado =
+          await setInventoryStockSafely(
+            id,
+            limpio
+          );
+
+        await fetchInventory();
+        await onRefreshSales?.();
+
+        if (diferencia > 0) {
+          const reservado =
+            Number(resultado?.reservado) || 0;
+
+          await Swal.fire({
+            title: `+${diferencia} pieza(s) agregadas`,
+            text: reservado > 0
+              ? "Alekey revisó automáticamente la cola FIFO y asignó el stock disponible a los pedidos en revisión."
+              : "El stock fue actualizado correctamente.",
+            icon: "success",
+            timer: 1000,
+            showConfirmButton: false,
+          });
+        }
+
+        requestAppRefresh(null, "Actualizando inventario y pedidos...");
       } catch (error) {
         console.error(
           error
@@ -548,6 +621,91 @@ export default function InventoryPage({
         );
       }
     };
+
+  const agregarExistencias = async (item) => {
+    const result = await Swal.fire({
+      title: `Agregar existencias`,
+      html: `<div style="font-size:12px;color:#64748b;margin-bottom:10px;">${escapeHtml(item.tema || "Producto")} · Disponible ahora: <b>${Number(item.stock) || 0}</b> · Pendiente: <b>${Number(item.faltante) || 0}</b></div>`,
+      input: "number",
+      inputLabel: "Cantidad que entra (+N)",
+      inputValue: 1,
+      inputAttributes: { min: "1", step: "1" },
+      showCancelButton: true,
+      confirmButtonText: "Agregar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#8ED4BE",
+      preConfirm: (value) => {
+        const quantity = Number.parseInt(value, 10);
+        if (!Number.isInteger(quantity) || quantity <= 0) {
+          Swal.showValidationMessage("Escribe una cantidad mayor que 0.");
+          return false;
+        }
+        return quantity;
+      },
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      muteOwnChanges();
+      const info = await addInventoryStock(item.id, result.value);
+      await fetchInventory();
+      await onRefreshSales?.();
+      clearChanges();
+
+      const assigned = Number(info?.asignado) || 0;
+      const available = Number(info?.disponible) || 0;
+      const missing = Number(info?.faltante) || 0;
+      await Swal.fire({
+        title: `+${result.value} agregado`,
+        html: `<div style="text-align:left;font-size:13px;line-height:1.8"><b>Asignado a pedidos:</b> ${assigned}<br><b>Queda disponible:</b> ${available}<br><b>Sigue pendiente:</b> ${missing}</div>`,
+        icon: "success",
+        timer: 1100,
+        showConfirmButton: false,
+      });
+
+      requestAppRefresh(
+        null,
+        "Repartiendo existencias y actualizando pedidos..."
+      );
+    } catch (error) {
+      await Swal.fire("Error", error.message || "No se pudieron agregar existencias.", "error");
+    }
+  };
+
+  const verColaProducto = async (item) => {
+    try {
+      const queue = await getProductQueue(item.id);
+      if (!queue?.length) {
+        await Swal.fire({ title: "Sin pedidos pendientes", text: "Este producto no tiene solicitudes en revisión.", icon: "info", confirmButtonColor: "#8ED4BE" });
+        return;
+      }
+
+      const options = Object.fromEntries(queue.map((row, index) => [String(row.reserva_id), `${index + 1}. ${row.nombre || row.venta_id} · ${row.asignado}/${row.solicitado} · faltan ${row.faltante}`]));
+      const result = await Swal.fire({
+        title: `Prioridad · ${escapeHtml(item.tema || "Producto")}`,
+        input: "select",
+        inputOptions: options,
+        inputLabel: "Pedido que quieres mover",
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: "↑ Subir prioridad",
+        denyButtonText: "↓ Bajar prioridad",
+        cancelButtonText: "Cerrar",
+        confirmButtonColor: "#8ED4BE",
+        denyButtonColor: "#F79598",
+      });
+
+      if (!result.isConfirmed && !result.isDenied) return;
+      muteOwnChanges();
+      await moveReservationPriority(result.value, result.isConfirmed ? "arriba" : "abajo");
+      clearChanges();
+      await Swal.fire({ title: "Prioridad actualizada", text: "Afectará las próximas unidades que entren; no quita piezas ya asignadas.", icon: "success", timer: 900, showConfirmButton: false });
+      requestAppRefresh(null, "Actualizando prioridad de pedidos...");
+    } catch (error) {
+      await Swal.fire("Error", error.message || "No se pudo cambiar la prioridad.", "error");
+    }
+  };
 
   const verProducto =
     async (item) => {
@@ -647,15 +805,6 @@ export default function InventoryPage({
         tema:
           valores.tema,
 
-        stock:
-          Math.max(
-            0,
-            Number.parseInt(
-              valores.stock,
-              10
-            ) || 0
-          ),
-
         precio:
           Math.max(
             0,
@@ -669,6 +818,20 @@ export default function InventoryPage({
       };
 
       try {
+        const nuevoStock =
+          Math.max(
+            0,
+            Number.parseInt(
+              valores.stock,
+              10
+            ) || 0
+          );
+
+        await setInventoryStockSafely(
+          item.id,
+          nuevoStock
+        );
+
         const {
           data,
           error,
@@ -695,15 +858,8 @@ export default function InventoryPage({
             ...cambios,
           };
 
-        updateLocalInventory(
-          inventario.map(
-            (producto) =>
-              producto.id ===
-              item.id
-                ? actualizado
-                : producto
-          )
-        );
+        await fetchInventory();
+        await onRefreshSales?.();
 
         await Swal.fire({
           title:
@@ -718,6 +874,7 @@ export default function InventoryPage({
           showConfirmButton:
             false,
         });
+        requestAppRefresh(null, "Actualizando producto...");
       } catch (error) {
         await Swal.fire(
           "Error",
@@ -768,6 +925,19 @@ export default function InventoryPage({
             data[0],
           ]);
         }
+
+        await Swal.fire({
+          title: "Producto agregado",
+          text: "El producto se agregó correctamente al inventario.",
+          icon: "success",
+          timer: 1000,
+          showConfirmButton: false,
+        });
+
+        requestAppRefresh(
+          null,
+          "Actualizando el inventario..."
+        );
       } catch (error) {
         await Swal.fire(
           "Error",
@@ -840,6 +1010,19 @@ export default function InventoryPage({
             (item) =>
               item.id !== id
           )
+        );
+
+        await Swal.fire({
+          title: "Producto eliminado",
+          text: "El producto se eliminó correctamente.",
+          icon: "success",
+          timer: 1000,
+          showConfirmButton: false,
+        });
+
+        requestAppRefresh(
+          null,
+          "Actualizando el inventario..."
         );
       } catch (error) {
         await Swal.fire(
@@ -1000,11 +1183,21 @@ export default function InventoryPage({
       );
     };
 
-  const paginasVisibles =
-    getVisiblePages(
+  const paginasVisibles = useMemo(() => {
+    const pages = getVisiblePages(
       paginaSegura,
       totalPaginas
     );
+
+    return pages.filter(
+      (value, index, array) =>
+        value === "..." ||
+        array.indexOf(value) === index
+    );
+  }, [
+    paginaSegura,
+    totalPaginas,
+  ]);
 
   return (
     <div
@@ -1022,6 +1215,16 @@ export default function InventoryPage({
       <ScrollToTop
         trigger={`${catFiltro}-${paginaSegura}`}
       />
+
+      {hasChanges && (
+        <button
+          type="button"
+          onClick={refrescarSeccion}
+          className="mb-5 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-[10px] uppercase tracking-wider text-amber-800 shadow-sm hover:bg-amber-100"
+        >
+          🟡 Hay cambios nuevos en inventario o pedidos · Toca para actualizar
+        </button>
+      )}
 
       <InventoryFilters
         categorias={
@@ -1140,6 +1343,12 @@ export default function InventoryPage({
                     editarProducto(
                       item
                     )
+                  }
+                  onAddStock={() =>
+                    agregarExistencias(item)
+                  }
+                  onQueue={() =>
+                    verColaProducto(item)
                   }
                   onDelete={() =>
                     borrarItem(
@@ -1260,9 +1469,7 @@ export default function InventoryPage({
                     page ===
                     "..." ? (
                       <span
-                        key={
-                          index
-                        }
+                        key={`ellipsis-${index}`}
                         className="text-slate-300"
                       >
                         •••
@@ -1270,9 +1477,7 @@ export default function InventoryPage({
                     ) : (
                       <button
                         type="button"
-                        key={
-                          page
-                        }
+                        key={`page-${page}-${index}`}
                         onClick={() =>
                           setPagina(
                             page

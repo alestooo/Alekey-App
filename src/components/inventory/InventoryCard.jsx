@@ -24,6 +24,8 @@ export default function InventoryCard({
 
   onView,
   onEdit,
+  onAddStock,
+  onQueue,
   onDelete,
   onIncrease,
   onDecrease,
@@ -40,6 +42,17 @@ export default function InventoryCard({
     Number(
       item?.stock
     ) || 0;
+
+  const reservado =
+    Number(item?.reservado) || 0;
+
+  const disponible =
+    item?.disponible != null
+      ? Number(item.disponible) || 0
+      : stock;
+
+  const faltante =
+    Number(item?.faltante) || 0;
 
   /*
    * ========================================
@@ -258,7 +271,7 @@ export default function InventoryCard({
               text-slate-400
             "
           >
-            Stock actual
+            Disponible
           </p>
 
           <div
@@ -370,6 +383,38 @@ export default function InventoryCard({
             )}
           </p>
         </div>
+      </div>
+
+      <div className="mx-4 mt-3 grid grid-cols-3 gap-2">
+        <div className="rounded-xl bg-amber-50 px-3 py-2 text-center dark:bg-amber-500/10">
+          <p className="text-[7px] uppercase tracking-widest text-amber-600 dark:text-amber-300">Reservado</p>
+          <p className="mt-1 text-base font-black text-amber-700 dark:text-amber-200">{reservado}</p>
+        </div>
+        <div className="rounded-xl bg-emerald-50 px-3 py-2 text-center dark:bg-emerald-500/10">
+          <p className="text-[7px] uppercase tracking-widest text-emerald-600 dark:text-emerald-300">Disponible</p>
+          <p className="mt-1 text-base font-black text-emerald-700 dark:text-emerald-200">{disponible}</p>
+        </div>
+        <div className={`rounded-xl px-3 py-2 text-center ${faltante > 0 ? "bg-red-50 dark:bg-red-500/10" : "bg-slate-50 dark:bg-slate-800"}`}>
+          <p className={`text-[7px] uppercase tracking-widest ${faltante > 0 ? "text-red-500" : "text-slate-400"}`}>Faltante</p>
+          <p className={`mt-1 text-base font-black ${faltante > 0 ? "text-red-600 dark:text-red-300" : "text-slate-500"}`}>{faltante}</p>
+        </div>
+      </div>
+
+      <div className="mx-4 mt-3 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onAddStock}
+          className="h-10 rounded-xl bg-emerald-50 text-emerald-700 text-[8px] uppercase tracking-wider hover:bg-emerald-500 hover:text-white transition-all"
+        >
+          + Agregar existencias
+        </button>
+        <button
+          type="button"
+          onClick={onQueue}
+          className="h-10 rounded-xl bg-amber-50 text-amber-700 text-[8px] uppercase tracking-wider hover:bg-amber-500 hover:text-white transition-all"
+        >
+          Prioridad / cola
+        </button>
       </div>
 
       {/* ====================================
